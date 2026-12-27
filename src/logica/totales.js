@@ -31,3 +31,8 @@ export function calcularEstadoCobro({ pagado, saldo }) {
 export function avisarPorEntregas(pagosHechos, entregasAviso) {
   return pagosHechos + 1 > entregasAviso;
 }
+
+const CON_TRABAJO_ACORDADO = ['enReparacion', 'esperandoRepuestos', 'listaParaRetirar', 'entregada', 'devueltaSinReparar'];
+
+/** Hay saldo por un trabajo acordado. Un presupuesto sin aceptar todavía no es una deuda. */
+export const esDeuda = (orden) => orden.totales.saldo > 0 && CON_TRABAJO_ACORDADO.includes(orden.estado);

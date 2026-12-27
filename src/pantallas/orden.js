@@ -7,6 +7,7 @@ import { correspondeCambioAceite } from '../logica/service.js';
 import { avisar, h, ir, vigilar } from '../ui/dom.js';
 import { botonConfirmar, campo, camposNumero, chapa, elegir, encabezado, etiquetaEstado, leerEntero, mostrarFecha, mostrarKm, vacio } from '../ui/piezas.js';
 import { listaItems } from './item.js';
+import { panelPagos } from './pago.js';
 import { panelPresupuesto } from './presupuesto.js';
 
 const TRASLADOS = { cliente: 'Lo trae el cliente', mecanico: 'Lo busco yo', grua: 'Grúa' };
@@ -107,6 +108,7 @@ export function fichaOrden({ params: [id], vivo, alSalir }) {
       orden.diagnosticoInicial && h('section', {}, h('h2', {}, 'Diagnóstico'), h('p', { class: 'cita' }, orden.diagnosticoInicial)),
       listaItems(detalle),
       panelPresupuesto(detalle, borrador, volverADibujar),
+      panelPagos(detalle),
       pasos(orden, borrador),
       h('dl', { class: 'datos' }, filas.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
     ];

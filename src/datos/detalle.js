@@ -16,7 +16,7 @@ export function seguirDetalle(ordenId, avisar, fallo) {
   const partes = {};
   const alDia = {};
   const recibir = (nombre, valor, foto) => {
-    partes[nombre] = nombre === 'items' ? ordenarItems(valor) : valor;
+    partes[nombre] = ORDENAR[nombre]?.(valor) ?? valor;
     alDia[nombre] = !foto.metadata.fromCache && !foto.metadata.hasPendingWrites;
     if (partes.orden === null) avisar(null);
     else if (['orden', ...SUBCOLECCIONES].every((n) => partes[n])) {
@@ -35,8 +35,11 @@ export function seguirDetalle(ordenId, avisar, fallo) {
 
 // El mismo orden en la pantalla y en el mensaje al cliente.
 const ORDEN_TIPOS = ['manoObra', 'repuesto', 'insumo', 'tercero', 'revision'];
-const ordenarItems = (items) => items.sort((a, b) => (
-  ORDEN_TIPOS.indexOf(a.tipo) - ORDEN_TIPOS.indexOf(b.tipo) || a.descripcion.localeCompare(b.descripcion, 'es')));
+const ORDENAR = {
+  items: (items) => items.sort((a, b) => (
+    ORDEN_TIPOS.indexOf(a.tipo) - ORDEN_TIPOS.indexOf(b.tipo) || a.descripcion.localeCompare(b.descripcion, 'es'))),
+  pagos: (pagos) => pagos.sort((a, b) => a.numeroEntrega - b.numeroEntrega),
+};
 
 function camposDeCobro(items, pagos) {
   const totales = calcularTotales(items, pagos);
@@ -64,6 +67,26 @@ export function borrarItem({ orden, items, pagos }, id) {
   const lote = writeBatch(db);
   lote.delete(doc(refOrden(orden.id), 'items', id));
   lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => i.id !== id), pagos));
+  return lote.commit();
+}
+
+/** Registra dinero recibido. Puede ser en cualquier momento, incluso con el auto entregado. */
+export function guardarPago({ orden, items, pagos }, { monto, medio, fecha, nota }) {
+  const lote = writeBatch(db);
+  const todos = [...pagos, { monto }];
+  const campos = camposDeCobro(items, todos);
+  lote.set(doc(collection(refOrden(orden.id), 'pagos')), {
+    monto, medio, nota, fecha: Timestamp.fromDate(fecha), numeroEntrega: todos.length, saldoDespues: campos.totales.saldo,
+  });
+  lote.update(refOrden(orden.id), campos);
+  return lote.commit();
+}
+
+/** Solo se borra el último pago: así la numeración y el saldo de los anteriores siguen siendo ciertos. */
+export function borrarUltimoPago({ orden, items, pagos }) {
+  const lote = writeBatch(db);
+  lote.delete(doc(refOrden(orden.id), 'pagos', pagos.at(-1).id));
+  lote.update(refOrden(orden.id), camposDeCobro(items, pagos.slice(0, -1)));
   return lote.commit();
 }
 

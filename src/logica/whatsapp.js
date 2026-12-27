@@ -41,9 +41,8 @@ export function mensajePresupuesto({ clienteNombre, auto, patente, items, total,
       return `- ${cantidad}${i.descripcion}: ${mostrarPesos(importeItem(i))}`;
     });
   const adicional = totalAnterior !== undefined;
-  const vehiculo = [auto, `(${mostrarPatente(patente)})`].filter(Boolean).join(' ');
   return [
-    `Hola ${clienteNombre}, te paso ${adicional ? 'un presupuesto adicional' : 'el presupuesto'} del ${vehiculo}:`,
+    `Hola ${clienteNombre}, te paso ${adicional ? 'un presupuesto adicional' : 'el presupuesto'} del ${nombrarVehiculo(auto, patente)}:`,
     '',
     ...renglones,
     '',
@@ -53,3 +52,9 @@ export function mensajePresupuesto({ clienteNombre, auto, patente, items, total,
     '¿Lo hacemos? Avisame y arranco.',
   ].filter((r) => r !== false).join('\n');
 }
+
+export function mensajeRecordatorio({ clienteNombre, auto, patente, saldo }) {
+  return `Hola ${clienteNombre}, ¿cómo va? Te recuerdo que por el trabajo del ${nombrarVehiculo(auto, patente)} queda un saldo de *${mostrarPesos(saldo)}*. Cuando puedas, avisame. ¡Gracias!`;
+}
+
+const nombrarVehiculo = (auto, patente) => [auto, `(${mostrarPatente(patente)})`].filter(Boolean).join(' ');

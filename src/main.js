@@ -13,6 +13,8 @@ import { fichaAuto } from './pantallas/auto.js';
 import { formularioAuto, formularioCliente, formularioTaller } from './pantallas/formularios.js';
 import { fichaOrden, ordenNueva } from './pantallas/orden.js';
 import { formularioItem } from './pantallas/item.js';
+import { formularioPago } from './pantallas/pago.js';
+import { deudas } from './pantallas/deudas.js';
 
 const RUTAS = {
   tablero,
@@ -24,9 +26,11 @@ const RUTAS = {
   'orden-nueva': ordenNueva,
   orden: fichaOrden,
   item: formularioItem,
+  pago: formularioPago,
+  deudas,
   taller: formularioTaller,
 };
-const MENU = { tablero: 'Taller', buscar: 'Buscar', taller: 'Ajustes' };
+const MENU = { tablero: 'Taller', buscar: 'Buscar', deudas: 'Deudas', taller: 'Ajustes' };
 
 const app = document.querySelector('#app');
 let limpiar = [];

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { formatoPatente, mostrarPatente, normalizarPatente } from '../../src/logica/patente.js';
 import { leerCantidad, leerPesos, mostrarPesos, pesosEditables } from '../../src/logica/dinero.js';
-import { avisarPorEntregas, calcularEstadoCobro, calcularTotales } from '../../src/logica/totales.js';
+import { avisarPorEntregas, calcularEstadoCobro, calcularTotales, esDeuda } from '../../src/logica/totales.js';
 import { ESTADOS, ESTADOS_ACTIVOS, estadosSiguientes, puedePasar } from '../../src/logica/estados.js';
 import { calcularGarantiaHasta, estaEnGarantia } from '../../src/logica/garantia.js';
 import { correspondeCambioAceite, proponerProximoCambio } from '../../src/logica/service.js';
 import { coincide, congelar, hayTrabajoAcordado, itemsPendientes, ultimoPresupuesto } from '../../src/logica/presupuesto.js';
-import { enlaceWhatsApp, mensajePresupuesto, normalizarTelefono } from '../../src/logica/whatsapp.js';
+import { enlaceWhatsApp, mensajePresupuesto, mensajeRecordatorio, normalizarTelefono } from '../../src/logica/whatsapp.js';
 
 describe('patente', () => {
   it.each([['ab 123 cd', 'AB123CD'], ['abc-123', 'ABC123'], [' AB.123/CD ', 'AB123CD'], [null, '']])(
@@ -160,5 +160,15 @@ describe('presupuesto', () => {
     const texto = mensajePresupuesto({ clienteNombre: 'Ana', auto: '', patente: 'ABC123', items: [item('Bomba')], total: 100, totalAnterior: 900 });
     expect(texto).toContain('un presupuesto adicional del (ABC 123)');
     expect(texto).toContain('*Total adicional: $ 1*\nSumado a lo anterior queda en $ 10.');
+  });
+});
+
+describe('deudas', () => {
+  it.each([['entregada', 100, true], ['listaParaRetirar', 100, true], ['devueltaSinReparar', 100, true],
+    ['presupuestoEnviado', 100, false], ['diagnosticado', 100, false], ['entregada', 0, false], ['entregada', -50, false]])(
+    '%s con saldo %i', (estado, saldo, esperado) => expect(esDeuda({ estado, totales: { saldo } })).toBe(esperado));
+  it('el recordatorio dice el auto y el saldo', () => {
+    expect(mensajeRecordatorio({ clienteNombre: 'Ana', auto: 'Fiat Cronos', patente: 'AB123CD', saldo: 1250050 }))
+      .toContain('del Fiat Cronos (AB 123 CD) queda un saldo de *$ 12.500,50*');
   });
 });

@@ -17,13 +17,11 @@ const lleva = (tipo, nombre) => CAMPOS[tipo]?.includes(nombre) ?? false;
 
 export function listaItems({ orden, items }) {
   const editable = !ESTADOS_FINALES.includes(orden.estado);
-  const { manoObra, repuestos, total, pagado, saldo } = orden.totales;
+  const { manoObra, repuestos, total } = orden.totales;
   const filas = [
     manoObra > 0 && repuestos > 0 && ['Mano de obra', manoObra],
     manoObra > 0 && repuestos > 0 && ['Repuestos y terceros', repuestos],
     ['Total', total, 'total'],
-    pagado > 0 && ['Pagado', pagado],
-    pagado > 0 && ['Saldo', saldo],
   ].filter(Boolean);
   return h('section', {},
     h('h2', {}, 'Trabajos y repuestos'),

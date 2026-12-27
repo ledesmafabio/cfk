@@ -71,6 +71,12 @@ export function seguirHistorial(autoId, avisar, fallo) {
   return onSnapshot(consulta, (foto) => avisar(foto.docs.map((d) => ({ id: d.id, ...d.data() }))), fallo);
 }
 
+/** Órdenes sin cobrar del todo, primero las que hace más que se entregaron. */
+export function seguirSinSaldar(avisar, fallo) {
+  const consulta = query(refColeccion('ordenes'), where('estadoCobro', 'in', ['pendiente', 'parcial']), orderBy('fechas.entrega'));
+  return onSnapshot(consulta, (foto) => avisar(foto.docs.map((d) => ({ id: d.id, ...d.data() }))), fallo);
+}
+
 const evento = (estadoAnterior, estadoNuevo, fecha) => ({ estadoAnterior, estadoNuevo, fecha, nota: '' });
 
 function sumarDias(marca, dias) {

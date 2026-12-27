@@ -55,8 +55,7 @@ En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions
 
 ## Qué falta
 
-- En la orden: tickets, pagos y registro de service.
-- Pantalla de clientes que deben.
+- En la orden: tickets y registro de service.
 
 ## Más adelante: APK
 

@@ -26,6 +26,16 @@ La app usa el proyecto [taller-cfk](https://console.firebase.google.com/project/
 
 Los datos de `firebase-config.js` pueden estar en un repositorio público: lo que protege la información son esas reglas. Nunca subas claves de cuentas de servicio.
 
+### Autorizar una cuenta
+
+Solo entran las cuentas que están en la colección `autorizados` de Firestore:
+
+1. La persona entra a la app con Google. Va a ver que no tiene permiso, con un código (su UID).
+2. En [Firestore → Datos](https://console.firebase.google.com/project/taller-cfk/firestore/data), en la colección `autorizados`, agregá un documento. El **ID del documento** es ese código, y como campo poné `nombre` con el nombre de la persona.
+3. La persona toca **Reintentar**.
+
+Para quitarle el acceso, borrá su documento.
+
 ## Publicar
 
 En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions**. Después, cada push a `main` corre los tests y publica en <https://ledesmafabio.github.io/cfk/>.

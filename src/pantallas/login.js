@@ -1,5 +1,6 @@
-import { entrar, explicarErrorDeLogin } from '../sesion.js';
+import { entrar, explicarErrorDeLogin, salir } from '../sesion.js';
 import { avisar, h } from '../ui/dom.js';
+import { encabezado } from '../ui/piezas.js';
 
 const sinMovimiento = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -35,4 +36,23 @@ export function faltaConfigurar() {
     h('div', { class: 'portada-pie' },
       h('h1', {}, 'Falta conectar Firebase'),
       h('p', {}, 'Completá src/firebase-config.js con los datos de tu proyecto. Los pasos están en README.md.')));
+}
+
+/** La cuenta entró, pero no está en la lista de autorizados de Firebase. */
+export function sinPermiso(usuario, reintentar) {
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(usuario.uid);
+      avisar('Código copiado');
+    } catch {
+      avisar('No se pudo copiar. Mantené apretado el código para seleccionarlo.', 'error');
+    }
+  };
+  return h('main', { class: 'pantalla pila' },
+    encabezado('Esta cuenta no tiene permiso'),
+    h('p', {}, `Entraste con ${usuario.email}. Para usar la app, el administrador tiene que autorizar este código:`),
+    h('p', { class: 'codigo' }, usuario.uid),
+    h('button', { class: 'boton principal', type: 'button', onclick: copiar }, 'Copiar código'),
+    h('button', { class: 'boton', type: 'button', onclick: reintentar }, 'Ya me autorizaron, reintentar'),
+    h('button', { class: 'boton', type: 'button', onclick: salir }, 'Entrar con otra cuenta'));
 }

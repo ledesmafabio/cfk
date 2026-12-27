@@ -27,7 +27,7 @@ Fotos o archivos de cualquier tipo, Google Drive, Firebase Storage, Cloud Functi
 
 ## 4. Modelo de datos (Firestore)
 
-Todo cuelga de `talleres/{t}`. Montos en **centavos** (número entero, pesos argentinos). Fechas como `Timestamp`. Nombres de campos en camelCase, sin tildes.
+Todo cuelga de `talleres/{t}`, salvo `autorizados`. Montos en **centavos** (número entero, pesos argentinos). Fechas como `Timestamp`. Nombres de campos en camelCase, sin tildes.
 
 ### `talleres/{t}`
 | Campo | Tipo | Nota |
@@ -38,6 +38,9 @@ Todo cuelga de `talleres/{t}`. Montos en **centavos** (número entero, pesos arg
 | intervaloAceiteKm | number | 10000 |
 | entregasAviso | number | 4 (solo avisa, no limita) |
 | contadorOrdenes | number | para el número correlativo de orden, se incrementa en transacción |
+
+### `autorizados/{uid}`
+Cuentas que pueden usar la app. El id del documento es el UID de Firebase. Se edita solo desde la consola; el campo `nombre` (string) es para reconocerla.
 
 ### `talleres/{t}/clientes/{c}`
 nombre (string), telefonoWhatsApp (string, formato internacional sin `+`, ej. `549` + característica + número), notas (string).
@@ -116,22 +119,36 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 
 ## 7. Reglas de seguridad de Firestore
 
-Un solo usuario por taller: solo la cuenta que lo creó lee y escribe.
+Un solo usuario por taller: solo la cuenta que lo creó lee y escribe. Además, la cuenta tiene que estar en `autorizados`; al sacarla de ahí pierde el acceso.
 
 ```
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
-    function esDuenio(t) {
+    // Cuentas que pueden usar la app. Se cargan a mano en la consola de Firebase:
+    // un documento por cuenta, con su UID como id.
+    function estaAutorizado() {
       return request.auth != null &&
+        exists(/databases/$(db)/documents/autorizados/$(request.auth.uid));
+    }
+    function esDuenio(t) {
+      return estaAutorizado() &&
         get(/databases/$(db)/documents/talleres/$(t)).data.duenioUid == request.auth.uid;
     }
+    // Nadie lee ni cambia la lista desde la app.
+    match /autorizados/{uid} {
+      allow read, write: if false;
+    }
     match /talleres/{t} {
-      allow create: if request.auth != null
+      allow create: if estaAutorizado()
         && request.resource.data.duenioUid == request.auth.uid;
-      allow read, update, delete: if request.auth != null
+      allow read: if estaAutorizado()
         && resource.data.duenioUid == request.auth.uid;
-      match /{document=**} {
+      // El dueño no se puede cambiar y el taller no se borra desde la app.
+      allow update: if estaAutorizado()
+        && resource.data.duenioUid == request.auth.uid
+        && request.resource.data.duenioUid == resource.data.duenioUid;
+      match /{coleccion}/{document=**} {
         allow read, write: if esDuenio(t);
       }
     }

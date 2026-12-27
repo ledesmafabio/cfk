@@ -17,7 +17,16 @@ export function entrar() {
 }
 
 export const salir = () => signOut(auth);
-export const alCambiarSesion = (avisar) => onAuthStateChanged(auth, avisar);
+export const alCambiarSesion = (avisar) => onAuthStateChanged(auth, async (usuario) => {
+  if (esLocal && usuario) await autorizarEnSimulador(usuario.uid);
+  avisar(usuario);
+});
+
+/** Con Firebase simulado no hay consola: la cuenta de prueba se autoriza sola, como administrador. */
+function autorizarEnSimulador(uid) {
+  const url = `http://127.0.0.1:8080/v1/projects/demo-taller-cfk/databases/(default)/documents/autorizados/${uid}`;
+  return fetch(url, { method: 'PATCH', headers: { Authorization: 'Bearer owner' }, body: '{"fields":{}}' }).catch(console.error);
+}
 
 /** Texto para mostrar, o null si el mecánico cerró la ventana a propósito. */
 export function explicarErrorDeLogin(error) {

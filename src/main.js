@@ -6,7 +6,7 @@ import { abrirTaller, alCambiarDatos, cerrarTaller } from './datos/taller.js';
 import { alCambiarSesion } from './sesion.js';
 import { h, ir } from './ui/dom.js';
 import { vacio } from './ui/piezas.js';
-import { faltaConfigurar, login } from './pantallas/login.js';
+import { faltaConfigurar, login, sinPermiso } from './pantallas/login.js';
 import { tablero } from './pantallas/tablero.js';
 import { buscar } from './pantallas/buscar.js';
 import { fichaAuto } from './pantallas/auto.js';
@@ -89,6 +89,11 @@ async function alEntrar(usuario) {
     dibujarPantalla();
   } catch (error) {
     console.error(error);
+    if (error.code === 'permission-denied') {
+      cerrarTaller();
+      mostrar(sinPermiso(usuario, () => alEntrar(usuario)));
+      return;
+    }
     const texto = error.message === 'sin-conexion'
       ? 'Hace falta conexión para abrir el taller por primera vez en este dispositivo.'
       : `No se pudo abrir el taller (${error.code ?? error.message}).`;

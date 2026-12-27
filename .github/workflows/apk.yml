@@ -64,16 +64,21 @@ jobs:
           keytool -genkeypair -keystore t.ks -alias t -keyalg RSA -storepass prueba1 -dname CN=t
           $BT/zipalign -p 4 apk/*.apk a.apk && $BT/apksigner sign --ks t.ks --ks-pass pass:prueba1 a.apk
           cat > p.sh <<'S'
+          foto() { adb exec-out screencap -p > $1.png; }
+          abrir() { adb shell am start -W -n io.github.ledesmafabio.cfk/.MainActivity; }
           adb install a.apk
           adb logcat -c
-          adb shell am start -W -n io.github.ledesmafabio.cfk/.MainActivity
-          sleep 25; adb exec-out screencap -p > 1.png
-          adb shell input tap 540 2050
-          sleep 12; adb exec-out screencap -p > 2.png
-          adb shell input keyevent BACK; sleep 3; adb exec-out screencap -p > 3.png
-          adb shell am start -W -n io.github.ledesmafabio.cfk/.MainActivity; sleep 5; adb exec-out screencap -p > 4.png
+          abrir; sleep 6; foto 1; sleep 14; foto 2
+          adb shell uiautomator dump /sdcard/u.xml; adb pull /sdcard/u.xml u.xml
+          P=$(python3 -c "import re;s=open('u.xml').read();m=re.search(r'text=\"Entrar con Google\".*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]',s);a,b,c,d=map(int,m.groups());print((a+c)//2,(b+d)//2)")
+          echo "boton: $P"; adb shell input tap $P; sleep 12; foto 3
+          adb shell input keyevent BACK; sleep 3; foto 4
+          adb shell input keyevent HOME; sleep 2; abrir; sleep 4; foto 5
           adb logcat -d > log.txt
           grep -E "Capacitor|AndroidRuntime|FATAL|Firebase|Credential" log.txt | tail -80
+          sudo apt-get install -y imagemagick >/dev/null 2>&1
+          montage 1.png 2.png 3.png 4.png 5.png -tile 5x1 -geometry 400x+6+6 -quality 75 m.jpg
+          echo FOTO-INICIO; base64 -w 4000 m.jpg; echo FOTO-FIN
           S
       - uses: ReactiveCircus/android-emulator-runner@v2
         with:

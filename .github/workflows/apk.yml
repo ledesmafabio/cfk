@@ -42,6 +42,12 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
           FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
         run: ./gradlew assembleRelease --no-daemon
+      - name: Comprobar que la firma sea la registrada en Firebase
+        if: env.FIRMA_ARCHIVO != ''
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk | tee firma.txt
+          grep -q "SHA-1 digest: 63fcbabee3fbebcf7389f37e8aac2341a0666326" firma.txt
       - uses: actions/upload-artifact@v7
         with:
           name: cfk-taller-apk
@@ -61,9 +67,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          if [ -f apk/app-release.apk ]; then cp apk/app-release.apk a.apk; else
           keytool -genkeypair -keystore t.ks -alias t -keyalg RSA -storepass prueba1 -dname CN=t
-          $BT/zipalign -p 4 apk/*.apk a.apk && $BT/apksigner sign --ks t.ks --ks-pass pass:prueba1 a.apk
+          $BT/zipalign -p 4 apk/*.apk a.apk && $BT/apksigner sign --ks t.ks --ks-pass pass:prueba1 a.apk; fi
           cat > p.sh <<'S'
+          adb shell settings put global hide_error_dialogs 1
           foto() { adb exec-out screencap -p > $1.png; }
           abrir() { adb shell am start -W -n io.github.ledesmafabio.cfk/.MainActivity; }
           adb install a.apk
@@ -71,7 +79,7 @@ jobs:
           abrir; sleep 6; foto 1; sleep 14; foto 2
           adb shell uiautomator dump /sdcard/u.xml; adb pull /sdcard/u.xml u.xml
           P=$(python3 -c "import re;s=open('u.xml').read();m=re.search(r'text=\"Entrar con Google\".*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]',s);a,b,c,d=map(int,m.groups());print((a+c)//2,(b+d)//2)")
-          echo "boton: $P"; adb shell input tap $P; sleep 12; foto 3
+          P=${P:-540 2160}; echo "boton: $P"; adb shell input tap $P; sleep 12; foto 3
           adb shell input keyevent BACK; sleep 3; foto 4
           adb shell input keyevent HOME; sleep 2; abrir; sleep 4; foto 5
           adb logcat -d > log.txt

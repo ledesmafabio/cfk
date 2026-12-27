@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { formatoPatente, mostrarPatente, normalizarPatente } from '../../src/logica/patente.js';
+import { leerPesos, mostrarPesos } from '../../src/logica/dinero.js';
+import { avisarPorEntregas, calcularEstadoCobro, calcularTotales } from '../../src/logica/totales.js';
+import { ESTADOS, ESTADOS_ACTIVOS, estadosSiguientes, puedePasar } from '../../src/logica/estados.js';
+import { calcularGarantiaHasta, estaEnGarantia } from '../../src/logica/garantia.js';
+import { correspondeCambioAceite, proponerProximoCambio } from '../../src/logica/service.js';
+import { enlaceWhatsApp, mensajePresupuesto, normalizarTelefono } from '../../src/logica/whatsapp.js';
+
+describe('patente', () => {
+  it.each([['ab 123 cd', 'AB123CD'], ['abc-123', 'ABC123'], [' AB.123/CD ', 'AB123CD'], [null, '']])(
+    'normaliza %s', (entrada, esperado) => expect(normalizarPatente(entrada)).toBe(esperado));
+  it('reconoce los formatos y los muestra separados', () => {
+    expect(formatoPatente('ab123cd')).toBe('mercosur');
+    expect(formatoPatente('ABC123')).toBe('vieja');
+    expect(formatoPatente('A123BCD')).toBe('otra');
+    expect(mostrarPatente('ab123cd')).toBe('AB 123 CD');
+    expect(mostrarPatente('A123BCD')).toBe('A123BCD');
+  });
+});
+
+describe('dinero', () => {
+  it.each([['1500', 150000], ['1.500', 150000], ['$ 12.500,50', 1250050], ['0,5', 50], ['1.234.567', 123456700]])(
+    'lee %s', (texto, centavos) => expect(leerPesos(texto)).toBe(centavos));
+  it.each(['', 'abc', '1.50', '12,345', '-100'])('rechaza "%s"', (t) => expect(leerPesos(t)).toBeNull());
+  it('muestra pesos argentinos', () => {
+    expect(mostrarPesos(1250050)).toBe('$ 12.500,50');
+    expect(mostrarPesos(1250005)).toBe('$ 12.500,05');
+    expect(mostrarPesos(1250000)).toBe('$ 12.500');
+    expect(mostrarPesos(-50)).toBe('-$ 0,50');
+  });
+});
+
+describe('totales', () => {
+  const items = [
+    { tipo: 'manoObra', cantidad: 1, precio: 5000000 },
+    { tipo: 'revision', cantidad: 1, precio: 1000000 },
+    { tipo: 'repuesto', cantidad: 2, precio: 300000, compradoPor: 'mecanico' },
+    { tipo: 'insumo', cantidad: 1.5, precio: 100001, compradoPor: 'mecanico' },
+    { tipo: 'tercero', cantidad: 1, precio: 2000000, costoEnvio: 50000, compradoPor: 'mecanico' },
+    { tipo: 'repuesto', cantidad: 1, precio: 9999999, compradoPor: 'cliente' },
+  ];
+  it('suma por tipo, con envío, y no cobra lo que compró el cliente', () => {
+    expect(calcularTotales(items, [{ monto: 1000000 }, { monto: 500000 }])).toEqual({
+      manoObra: 6000000, repuestos: 2800002, total: 8800002, pagado: 1500000, saldo: 7300002,
+    });
+  });
+  it('calcula el estado de cobro', () => {
+    expect(calcularEstadoCobro({ pagado: 0, saldo: 100 })).toBe('pendiente');
+    expect(calcularEstadoCobro({ pagado: 40, saldo: 60 })).toBe('parcial');
+    expect(calcularEstadoCobro({ pagado: 100, saldo: 0 })).toBe('saldado');
+    expect(calcularEstadoCobro({ pagado: 120, saldo: -20 })).toBe('saldado');
+  });
+  it('avisa recién en la entrega de dinero siguiente al límite', () => {
+    expect(avisarPorEntregas(3, 4)).toBe(false);
+    expect(avisarPorEntregas(4, 4)).toBe(true);
+  });
+});
+
+describe('estados', () => {
+  // Copiado de CONTEXTO.md, sección 5.
+  const validas = {
+    consulta: ['revisionInicial', 'ingresado'],
+    revisionInicial: ['ingresado'],
+    ingresado: ['diagnosticado'],
+    diagnosticado: ['presupuestoEnviado'],
+    presupuestoEnviado: ['enReparacion', 'devueltaSinReparar'],
+    enReparacion: ['esperandoRepuestos', 'presupuestoEnviado', 'listaParaRetirar'],
+    esperandoRepuestos: ['enReparacion'],
+    listaParaRetirar: ['entregada'],
+    entregada: [],
+    devueltaSinReparar: [],
+  };
+  it.each(Object.keys(ESTADOS))('transiciones de %s', (estado) => {
+    expect(estadosSiguientes({ estado, tipo: 'reparacion' }).toSorted()).toEqual(validas[estado].toSorted());
+  });
+  it('solo un service pasa de ingresado a en reparación', () => {
+    expect(puedePasar({ estado: 'ingresado', tipo: 'service' }, 'enReparacion')).toBe(true);
+    expect(puedePasar({ estado: 'ingresado', tipo: 'reparacion' }, 'enReparacion')).toBe(false);
+  });
+  it('el tablero deja afuera las órdenes terminadas', () => {
+    expect(ESTADOS_ACTIVOS).toHaveLength(8);
+    expect(ESTADOS_ACTIVOS).not.toContain('entregada');
+  });
+});
+
+describe('garantía y service', () => {
+  it('la garantía dura los días del plazo', () => {
+    const hasta = calcularGarantiaHasta(new Date(2026, 0, 15, 10), 30);
+    expect(hasta).toEqual(new Date(2026, 1, 14, 10));
+    expect(estaEnGarantia(hasta, new Date(2026, 1, 14, 9))).toBe(true);
+    expect(estaEnGarantia(hasta, new Date(2026, 1, 14, 11))).toBe(false);
+    expect(estaEnGarantia(null)).toBe(false);
+  });
+  it('propone y avisa el cambio de aceite', () => {
+    expect(proponerProximoCambio(85000, 10000)).toBe(95000);
+    expect(correspondeCambioAceite(95000, 95000)).toBe(true);
+    expect(correspondeCambioAceite(94999, 95000)).toBe(false);
+    expect(correspondeCambioAceite(95000, undefined)).toBe(false);
+  });
+});
+
+describe('WhatsApp', () => {
+  it.each([
+    '11 5555-1234', '011 15 5555-1234', '+54 9 11 5555 1234', '5491155551234', '541155551234', '01155551234',
+  ])('normaliza %s', (t) => expect(normalizarTelefono(t)).toBe('5491155551234'));
+  it.each([['0351 15 555-1234', '5493515551234'], ['02954 15 55-1234', '5492954551234']])(
+    'saca el 15 en %s', (t, esperado) => expect(normalizarTelefono(t)).toBe(esperado));
+  it.each(['', '5555-1234', '123'])('rechaza "%s"', (t) => expect(normalizarTelefono(t)).toBeNull());
+  it('arma el presupuesto y codifica el link', () => {
+    const texto = mensajePresupuesto({
+      clienteNombre: 'Ana', auto: 'Fiat Cronos', patente: 'AB123CD', total: 8000000,
+      items: [
+        { descripcion: 'Cambio de pastillas', cantidad: 1, precio: 5000000 },
+        { descripcion: 'Discos', cantidad: 2, precio: 1500000, compradoPor: 'mecanico' },
+        { descripcion: 'Líquido', cantidad: 1, precio: 100, compradoPor: 'cliente' },
+      ],
+    });
+    expect(texto).toContain('- 2 x Discos: $ 30.000');
+    expect(texto).toContain('*Total: $ 80.000*');
+    expect(texto).not.toContain('Líquido');
+    const url = new URL(enlaceWhatsApp('5491155551234', texto));
+    expect(url.pathname).toBe('/5491155551234');
+    expect(url.searchParams.get('text')).toBe(texto);
+  });
+});

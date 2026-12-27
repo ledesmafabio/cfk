@@ -1,0 +1,137 @@
+import { datos, guardarTaller } from '../datos/taller.js';
+import { guardarAuto, guardarCliente } from '../datos/autos.js';
+import { mostrarPatente, normalizarPatente } from '../logica/patente.js';
+import { normalizarTelefono } from '../logica/whatsapp.js';
+import { salir } from '../sesion.js';
+import { avisar, h, ir, vigilar } from '../ui/dom.js';
+import { campo, camposNumero, encabezado, leerEntero, marcarError, vacio } from '../ui/piezas.js';
+
+const AYUDA_TELEFONO = 'Con característica, sin 0 ni 15. Ejemplo: 11 5555 1234';
+
+function camposCliente(cliente = {}, prefijo = '') {
+  return [
+    campo(`${prefijo}nombre`, 'Nombre', { value: cliente.nombre, required: true, autocapitalize: 'words' }),
+    campo(`${prefijo}telefono`, 'WhatsApp', { value: cliente.telefonoWhatsApp, type: 'tel', ayuda: AYUDA_TELEFONO }),
+    campo(`${prefijo}notas`, 'Notas', { value: cliente.notas, largo: true, rows: 2 }),
+  ];
+}
+
+/** Lee los campos del cliente, o devuelve null y marca el campo si algo está mal. */
+function leerCliente(formulario, prefijo = '') {
+  const valor = (n) => formulario.elements[prefijo + n].value.trim();
+  if (!valor('nombre')) {
+    marcarError(formulario, `${prefijo}nombre`, 'Falta el nombre');
+    return null;
+  }
+  const telefonoWhatsApp = valor('telefono') ? normalizarTelefono(valor('telefono')) : '';
+  if (telefonoWhatsApp === null) {
+    marcarError(formulario, `${prefijo}telefono`, AYUDA_TELEFONO);
+    return null;
+  }
+  return { nombre: valor('nombre'), telefonoWhatsApp, notas: valor('notas') };
+}
+
+export function formularioCliente({ params: [id, patente] }) {
+  const cliente = datos.clientes.get(id);
+  const volver = patente ? `auto/${patente}` : 'buscar';
+  if (!cliente) return [encabezado('Cliente', volver), vacio('Este cliente no está cargado.')];
+  return [
+    encabezado('Editar cliente', volver),
+    h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      const cambios = leerCliente(e.target);
+      if (!cambios) return;
+      vigilar(guardarCliente(id, cambios).guardado);
+      ir(volver);
+    } }, camposCliente(cliente), h('button', { class: 'boton principal' }, 'Guardar')),
+  ];
+}
+
+export function formularioAuto({ ruta, params: [patenteUrl = ''] }) {
+  const esNuevo = ruta === 'auto-nuevo';
+  const auto = esNuevo ? { patente: patenteUrl } : datos.autos.get(patenteUrl);
+  const volver = esNuevo ? 'buscar' : `auto/${patenteUrl}`;
+  if (!auto) return [encabezado('Auto', 'buscar'), vacio('Este auto no está cargado.')];
+
+  const clientes = [...datos.clientes.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const opciones = { '': 'Cliente nuevo', ...Object.fromEntries(clientes.map((c) => [c.id, c.nombre])) };
+  const selector = clientes.length > 0 && campo('clienteId', 'Dueño', { opciones, value: auto.clienteId ?? '' });
+  const clienteNuevo = h('fieldset', { class: 'panel' }, h('legend', {}, 'Cliente nuevo'), camposCliente({}, 'cliente-'));
+  const mostrarClienteNuevo = () => {
+    const usa = !selector || !selector.querySelector('select').value;
+    clienteNuevo.hidden = !usa;
+    clienteNuevo.disabled = !usa;
+  };
+  selector && selector.addEventListener('change', mostrarClienteNuevo);
+  mostrarClienteNuevo();
+
+  function guardar(e) {
+    e.preventDefault();
+    const f = e.target;
+    const valor = (n) => f.elements[n].value.trim();
+    const patente = esNuevo ? normalizarPatente(valor('patente')) : auto.patente;
+    if (!patente) return marcarError(f, 'patente', 'Falta la patente');
+    if (esNuevo && datos.autos.has(patente)) return marcarError(f, 'patente', 'Esta patente ya está cargada: buscala para abrir su ficha');
+    const nuevo = clienteNuevo.disabled ? null : leerCliente(f, 'cliente-');
+    if (!clienteNuevo.disabled && !nuevo) return undefined;
+
+    const { id, guardado } = guardarAuto({
+      patente,
+      marca: valor('marca'),
+      modelo: valor('modelo'),
+      anio: leerEntero(valor('anio')),
+      color: valor('color'),
+      vin: valor('vin').toUpperCase(),
+      kmUltimo: leerEntero(valor('kmUltimo')),
+      clienteId: nuevo ? null : valor('clienteId'),
+    }, nuevo);
+    vigilar(guardado);
+    return ir(`auto/${id}`);
+  }
+
+  return [
+    encabezado(esNuevo ? 'Auto nuevo' : `Editar ${mostrarPatente(auto.patente)}`, volver),
+    h('form', { onsubmit: guardar },
+      esNuevo && campo('patente', 'Patente', { value: mostrarPatente(auto.patente), required: true, autocapitalize: 'characters', class: 'mayusculas' }),
+      h('div', { class: 'dos' },
+        campo('marca', 'Marca', { value: auto.marca, required: true, autocapitalize: 'words' }),
+        campo('modelo', 'Modelo', { value: auto.modelo, required: true, autocapitalize: 'words' })),
+      selector,
+      clienteNuevo,
+      h('details', { open: !esNuevo }, h('summary', {}, 'Más datos del auto'),
+        h('div', { class: 'dos' },
+          campo('anio', 'Año', { value: auto.anio ?? '', ...camposNumero, maxlength: 4 }),
+          campo('color', 'Color', { value: auto.color })),
+        campo('kmUltimo', 'Kilómetros', { value: auto.kmUltimo ?? '', ...camposNumero }),
+        campo('vin', 'VIN', { value: auto.vin, class: 'mayusculas', maxlength: 17 })),
+      h('button', { class: 'boton principal' }, 'Guardar')),
+  ];
+}
+
+export function formularioTaller() {
+  const { taller } = datos;
+  return [
+    encabezado('Mi taller'),
+    h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      const valor = (n) => e.target.elements[n].value.trim();
+      vigilar(guardarTaller({
+        nombre: valor('nombre'),
+        telefono: valor('telefono'),
+        direccion: valor('direccion'),
+        plazoGarantiaDias: leerEntero(valor('plazoGarantiaDias')) ?? taller.plazoGarantiaDias,
+        intervaloAceiteKm: leerEntero(valor('intervaloAceiteKm')) ?? taller.intervaloAceiteKm,
+        entregasAviso: leerEntero(valor('entregasAviso')) ?? taller.entregasAviso,
+      }));
+      avisar('Datos guardados');
+    } },
+      campo('nombre', 'Nombre', { value: taller.nombre, required: true }),
+      campo('telefono', 'Teléfono', { value: taller.telefono, type: 'tel' }),
+      campo('direccion', 'Dirección', { value: taller.direccion }),
+      campo('plazoGarantiaDias', 'Días de garantía', { value: taller.plazoGarantiaDias, ...camposNumero }),
+      campo('intervaloAceiteKm', 'Km entre cambios de aceite', { value: taller.intervaloAceiteKm, ...camposNumero }),
+      campo('entregasAviso', 'Avisar después de esta cantidad de pagos', { value: taller.entregasAviso, ...camposNumero }),
+      h('button', { class: 'boton principal' }, 'Guardar')),
+    h('button', { class: 'boton', type: 'button', onclick: salir }, 'Cerrar sesión'),
+  ];
+}

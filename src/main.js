@@ -1,0 +1,93 @@
+import '@fontsource/rajdhani/latin-600.css';
+import '@fontsource/rajdhani/latin-700.css';
+import './estilos.css';
+import { hayConfiguracion } from './firebase.js';
+import { abrirTaller, alCambiarDatos, cerrarTaller } from './datos/taller.js';
+import { alCambiarSesion } from './sesion.js';
+import { h, ir } from './ui/dom.js';
+import { vacio } from './ui/piezas.js';
+import { faltaConfigurar, login } from './pantallas/login.js';
+import { tablero } from './pantallas/tablero.js';
+import { buscar } from './pantallas/buscar.js';
+import { fichaAuto } from './pantallas/auto.js';
+import { formularioAuto, formularioCliente, formularioTaller } from './pantallas/formularios.js';
+import { fichaOrden, ordenNueva } from './pantallas/orden.js';
+
+const RUTAS = {
+  tablero,
+  buscar,
+  auto: fichaAuto,
+  'auto-nuevo': formularioAuto,
+  'auto-editar': formularioAuto,
+  'cliente-editar': formularioCliente,
+  'orden-nueva': ordenNueva,
+  orden: fichaOrden,
+  taller: formularioTaller,
+};
+const MENU = { tablero: 'Taller', buscar: 'Buscar', taller: 'Ajustes' };
+
+const app = document.querySelector('#app');
+let limpiar = [];
+let abierto = false;
+
+function mostrar(...contenido) {
+  limpiar.forEach((l) => l());
+  limpiar = [];
+  app.replaceChildren(...contenido);
+}
+
+function dibujarPantalla() {
+  if (!abierto) return;
+  const [ruta, ...params] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  if (!RUTAS[ruta]) {
+    location.replace('#/tablero');
+    return;
+  }
+  mostrar();
+  const alSalir = (fn) => limpiar.push(fn);
+  /** Zona que se vuelve a dibujar cuando cambian los datos. */
+  const vivo = (dibujar) => {
+    const zona = h('div', { class: 'pila' });
+    const refrescar = () => zona.replaceChildren(...[dibujar(refrescar)].flat(Infinity).filter(Boolean));
+    refrescar();
+    alSalir(alCambiarDatos(refrescar));
+    return zona;
+  };
+  const contenido = RUTAS[ruta]({ ruta, params, vivo, alSalir });
+  app.replaceChildren(
+    h('main', { class: 'pantalla pila' }, contenido),
+    h('nav', { class: 'menu', 'aria-label': 'Principal' }, Object.entries(MENU).map(([destino, texto]) =>
+      h('a', { href: `#/${destino}`, 'aria-current': destino === ruta ? 'page' : null }, texto))),
+  );
+  scrollTo(0, 0);
+}
+
+async function alEntrar(usuario) {
+  abierto = false;
+  if (!usuario) {
+    cerrarTaller();
+    mostrar(login());
+    return;
+  }
+  mostrar(h('main', { class: 'pantalla' }, vacio('Abriendo el taller…')));
+  try {
+    await abrirTaller(usuario);
+    abierto = true;
+    if (!location.hash) ir('tablero');
+    dibujarPantalla();
+  } catch (error) {
+    console.error(error);
+    const texto = error.message === 'sin-conexion'
+      ? 'Hace falta conexión para abrir el taller por primera vez en este dispositivo.'
+      : `No se pudo abrir el taller (${error.code ?? error.message}).`;
+    mostrar(h('main', { class: 'pantalla' }, vacio(texto,
+      h('button', { class: 'boton principal', type: 'button', onclick: () => alEntrar(usuario) }, 'Reintentar'))));
+  }
+}
+
+if (hayConfiguracion) {
+  addEventListener('hashchange', dibujarPantalla);
+  alCambiarSesion(alEntrar);
+} else {
+  mostrar(faltaConfigurar());
+}

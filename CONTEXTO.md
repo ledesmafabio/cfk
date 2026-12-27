@@ -1,0 +1,159 @@
+# CONTEXTO.md — Sistema de gestión de reparaciones del taller
+
+Este archivo es el contexto fijo para trabajar con IA en este repositorio. Pegalo o referencialo en cada pedido. Si el modelo o las reglas cambian, se actualiza este archivo primero y el código después.
+
+## 1. Qué es
+
+Una app web instalable (PWA) para que un mecánico que trabaja solo registre clientes, autos, órdenes de trabajo (reparaciones y services), presupuestos, repuestos y cobros. Todo se carga a mano desde el celular. El cliente no usa la app: lo que necesita ver le llega por WhatsApp.
+
+Volumen esperado: 1 o 2 autos por semana, 4 a la vez como máximo.
+
+## 2. Stack y restricciones
+
+- **Front:** Vite + JavaScript sin framework (HTML, CSS y JS). Interfaz en español rioplatense, pensada primero para celular.
+- **Hosting:** GitHub Pages (sitio estático, sin servidor). Deploy con GitHub Actions en cada push a `main`.
+  - `base: './'` en Vite (rutas relativas): sirve para cualquier nombre de repo y también para el APK.
+  - Ruteo con `#` (hash routing) para que recargar una pantalla no dé 404.
+- **Backend:** Firebase, plan Spark (gratis, sin tarjeta).
+  - **Auth:** login con Google usando `signInWithPopup` (el login con redirección falla fuera de Firebase Hosting).
+  - **Firestore:** única base de datos. Activar la caché persistente sin conexión.
+  - **No se usan:** Storage, Cloud Functions ni ningún servicio que pida el plan Blaze.
+- **Seguridad:** toda la protección vive en las reglas de Firestore (sección 6). El código del front es público.
+- **Secretos:** la configuración web de Firebase no es secreta, pero nunca se suben al repo claves de cuentas de servicio ni archivos `.env` con datos privados.
+
+## 3. Fuera de alcance (no implementar)
+
+Fotos o archivos de cualquier tipo, Google Drive, Firebase Storage, Cloud Functions, factura o datos fiscales, login de clientes, varios usuarios o roles, pagos online, avisos automáticos (push, mails o WhatsApp que salgan solos).
+
+## 4. Modelo de datos (Firestore)
+
+Todo cuelga de `talleres/{t}`. Montos en **centavos** (número entero, pesos argentinos). Fechas como `Timestamp`. Nombres de campos en camelCase, sin tildes.
+
+### `talleres/{t}`
+| Campo | Tipo | Nota |
+| --- | --- | --- |
+| duenioUid | string | uid de la cuenta de Google del mecánico |
+| nombre, telefono, direccion | string | |
+| plazoGarantiaDias | number | 30 |
+| intervaloAceiteKm | number | 10000 |
+| entregasAviso | number | 4 (solo avisa, no limita) |
+| contadorOrdenes | number | para el número correlativo de orden, se incrementa en transacción |
+
+### `talleres/{t}/clientes/{c}`
+nombre (string), telefonoWhatsApp (string, formato internacional sin `+`, ej. `549` + característica + número), notas (string).
+
+### `talleres/{t}/autos/{patente}`
+El id del documento es la patente normalizada (mayúsculas, sin espacios ni guiones), así la patente es única.
+patente, marca, modelo, anio (number), color, vin (opcional), clienteId, kmUltimo (number), proximoCambioKm (number, opcional).
+
+### `talleres/{t}/ordenes/{o}`
+| Campo | Tipo / valores |
+| --- | --- |
+| tipo | `reparacion` \| `service` |
+| numero | number (correlativo del taller) |
+| autoId, patente | string (patente repetida para listar sin buscar) |
+| clienteId, clienteNombre | string (el cliente que la pidió, aunque el auto cambie de dueño) |
+| estado | ver sección 5 |
+| descripcionCliente, diagnosticoInicial, observacionesIngreso | string |
+| estimacionDias | number |
+| kmIngreso, kmEgreso | number |
+| traslado | `cliente` \| `mecanico` \| `grua` (sin costo para el taller) |
+| modoEntrega | `taller` \| `domicilio` |
+| fechas | map: consulta, ingreso, entregaEstimada, entrega |
+| totales | map: manoObra, repuestos, total, pagado, saldo |
+| estadoCobro | `pendiente` \| `parcial` \| `saldado` |
+| garantiaHasta | Timestamp (fechas.entrega + plazoGarantiaDias) |
+| service | map, solo si tipo = `service`: fecha, km, aceiteMarca, aceiteViscosidad, filtroAceite, filtroAire, filtroCombustible, filtroHabitaculo, engrase, aceiteCaja, aceiteDiferencial (booleanos para filtros y trabajos), kmProximoCambio |
+
+### Subcolecciones de cada orden
+- **`items/{i}`:** tipo (`manoObra` \| `repuesto` \| `insumo` \| `tercero` \| `revision`), descripcion, cantidad, precio (centavos), compradoPor (`mecanico` \| `cliente`), ticketId (opcional), costoEnvio (centavos, solo terceros de otra localidad), estadoRepuesto (`pedido` \| `recibido` \| `colocado`), presupuestoId (opcional).
+- **`tickets/{tk}`:** proveedorId (opcional), comercio, numero, fecha, importe (centavos), compradoPor. Un ticket puede cubrir varios ítems.
+- **`presupuestos/{p}`:** version, total, detalle (copia congelada de los ítems al enviarlo), estado (`borrador` \| `enviado` \| `aceptado` \| `rechazado`), enviadoEn, respondidoEn, canal (`whatsapp`).
+- **`pagos/{pg}`:** monto (centavos), medio (`efectivo` \| `transferencia`), numeroEntrega, fecha, saldoDespues, nota.
+- **`eventos/{e}`:** estadoAnterior, estadoNuevo, fecha, nota.
+
+### Otras colecciones del taller
+- **`proveedores/{pr}`:** nombre, rubro, telefono, direccion, notas.
+- **`turnos/{tu}`** (versión 2, no implementar todavía): fecha, autoId, clienteId, motivo, estado.
+
+### Índices
+- Historial de un auto: `ordenes` por `autoId` + `fechas.ingreso` descendente, y otro con `tipo` para filtrar services.
+- Clientes que deben: `ordenes` por `estadoCobro` + `fechas.entrega`.
+
+## 5. Estados de la orden
+
+Valores: `consulta`, `revisionInicial`, `ingresado`, `diagnosticado`, `presupuestoEnviado`, `enReparacion`, `esperandoRepuestos`, `listaParaRetirar`, `entregada`, `devueltaSinReparar`.
+
+Transiciones válidas (cada cambio crea un documento en `eventos`):
+- consulta → revisionInicial | ingresado
+- revisionInicial → ingresado
+- ingresado → diagnosticado | enReparacion (solo tipo `service`)
+- diagnosticado → presupuestoEnviado
+- presupuestoEnviado → enReparacion (presupuesto aceptado) | devueltaSinReparar (rechazado)
+- enReparacion ⇄ esperandoRepuestos
+- enReparacion → presupuestoEnviado (falla grave nueva: presupuesto adicional, nueva versión)
+- enReparacion → listaParaRetirar → entregada
+
+## 6. Reglas de negocio
+
+1. **Presupuesto:** se arma con los ítems, se congela en `detalle` al enviarlo y se manda por WhatsApp con un link `https://wa.me/<telefono>?text=<texto codificado>`. El mecánico marca `aceptado` o `rechazado` cuando el cliente contesta, con la fecha.
+2. **Fallas nuevas:** las menores se agregan como ítems sin consultar. Las graves generan un presupuesto adicional (nueva versión).
+3. **Mano de obra:** precio por trabajo, sin horas ni tarifa.
+4. **Repuestos, insumos y terceros:** se cobran al costo, sin recargo. Un tercero de otra localidad suma su `costoEnvio`. Lo que compra el cliente se registra pero no suma al importe, y su falla o incompatibilidad corre por cuenta del cliente.
+5. **Revisión:** ítem opcional, solo para clientes nuevos o que pagan mal. Si el presupuesto se rechaza, la orden pasa a `devueltaSinReparar` y se cobra la revisión si existe.
+6. **Totales** (se recalculan con transacción o `writeBatch` cada vez que cambia un ítem o un pago):
+   - manoObra = suma de ítems `manoObra` y `revision`
+   - repuestos = suma de ítems `repuesto`, `insumo` y `tercero` con compradoPor = `mecanico` (cantidad × precio + costoEnvio)
+   - total = manoObra + repuestos
+   - pagado = suma de `pagos`; saldo = total − pagado
+   - estadoCobro: `pendiente` si pagado = 0, `parcial` si 0 < pagado < total, `saldado` si saldo ≤ 0
+7. **Cobro:** sin seña, recargo ni fechas. El cliente entrega dinero cuando puede, antes o después de terminar, incluso con el auto ya entregado. A partir de la entrega número `entregasAviso + 1` la app muestra un aviso, pero deja registrarla. Si un pago supera el saldo, pedir confirmación.
+8. **Garantía:** 30 días solo sobre el trabajo, desde `fechas.entrega`. Los repuestos no tienen garantía. Al buscar una patente se muestra si el último trabajo está en garantía.
+9. **Service:** al cargarlo, `kmProximoCambio` se propone como `km + intervaloAceiteKm` y el mecánico lo puede corregir. Al guardar, se copian `kmUltimo` y `proximoCambioKm` al auto. Al cargar el `kmIngreso` de una orden nueva, si es mayor o igual que `proximoCambioKm`, avisar que corresponde cambio de aceite.
+10. **Patente:** se normaliza siempre antes de buscar o guardar.
+
+## 7. Reglas de seguridad de Firestore
+
+Un solo usuario por taller: solo la cuenta que lo creó lee y escribe.
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function esDuenio(t) {
+      return request.auth != null &&
+        get(/databases/$(db)/documents/talleres/$(t)).data.duenioUid == request.auth.uid;
+    }
+    match /talleres/{t} {
+      allow create: if request.auth != null
+        && request.resource.data.duenioUid == request.auth.uid;
+      allow read, update, delete: if request.auth != null
+        && resource.data.duenioUid == request.auth.uid;
+      match /{document=**} {
+        allow read, write: if esDuenio(t);
+      }
+    }
+  }
+}
+```
+
+Toda regla nueva se prueba con `@firebase/rules-unit-testing` en el emulador antes de publicarla.
+
+## 8. Pantallas del MVP
+
+1. Login con Google (la primera vez crea el taller).
+2. Tablero: autos en el taller agrupados por estado.
+3. Buscar por patente o cliente → ficha del auto con historial y garantía.
+4. Alta y edición de cliente y auto.
+5. Orden de trabajo: datos, estado, ítems, tickets, presupuesto, pagos, registro de service.
+6. Clientes que deben: órdenes con saldo, con link de WhatsApp para recordar.
+
+Criterio de diseño: el mecánico no siempre puede mirar el celular, así que cargar o actualizar una orden tiene que llevar pocos toques. Botones grandes, formularios cortos, valores por defecto.
+
+## 9. Cómo trabajar con la IA en este repo
+
+- Pedir un cambio chico por vez, de a una funcionalidad o pantalla.
+- Usar exactamente las colecciones, campos y valores de este archivo. No inventar campos: si hace falta uno nuevo, proponerlo y actualizar este archivo primero.
+- Separar la lógica (cálculo de totales, transiciones de estado, normalización de patente, armado del mensaje de WhatsApp) de la interfaz, con tests unitarios.
+- Revisar cada diff antes de aceptarlo.
+- No pegar datos reales de clientes ni claves en los pedidos.

@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function esDuenio(t) {
+      return request.auth != null &&
+        get(/databases/$(db)/documents/talleres/$(t)).data.duenioUid == request.auth.uid;
+    }
+    match /talleres/{t} {
+      allow create: if request.auth != null
+        && request.resource.data.duenioUid == request.auth.uid;
+      allow read, update, delete: if request.auth != null
+        && resource.data.duenioUid == request.auth.uid;
+      match /{document=**} {
+        allow read, write: if esDuenio(t);
+      }
+    }
+  }
+}

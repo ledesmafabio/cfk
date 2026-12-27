@@ -14,6 +14,8 @@ import { formularioAuto, formularioCliente, formularioTaller } from './pantallas
 import { fichaOrden, ordenNueva } from './pantallas/orden.js';
 import { formularioItem } from './pantallas/item.js';
 import { formularioPago } from './pantallas/pago.js';
+import { formularioService } from './pantallas/service.js';
+import { formularioTicket } from './pantallas/ticket.js';
 import { deudas } from './pantallas/deudas.js';
 
 const RUTAS = {
@@ -27,6 +29,8 @@ const RUTAS = {
   orden: fichaOrden,
   item: formularioItem,
   pago: formularioPago,
+  service: formularioService,
+  ticket: formularioTicket,
   deudas,
   taller: formularioTaller,
 };

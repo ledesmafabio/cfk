@@ -9,6 +9,8 @@ import { botonConfirmar, campo, camposNumero, chapa, elegir, encabezado, etiquet
 import { listaItems } from './item.js';
 import { panelPagos } from './pago.js';
 import { panelPresupuesto } from './presupuesto.js';
+import { panelService } from './service.js';
+import { panelTickets } from './ticket.js';
 
 const TRASLADOS = { cliente: 'Lo trae el cliente', mecanico: 'Lo busco yo', grua: 'Grúa' };
 const ENTREGAS = { taller: 'En el taller', domicilio: 'A domicilio' };
@@ -106,7 +108,9 @@ export function fichaOrden({ params: [id], vivo, alSalir }) {
       etiquetaEstado(orden.estado),
       orden.descripcionCliente && h('p', { class: 'cita' }, orden.descripcionCliente),
       orden.diagnosticoInicial && h('section', {}, h('h2', {}, 'Diagnóstico'), h('p', { class: 'cita' }, orden.diagnosticoInicial)),
+      orden.tipo === 'service' && panelService(orden),
       listaItems(detalle),
+      panelTickets(detalle),
       panelPresupuesto(detalle, borrador, volverADibujar),
       panelPagos(detalle),
       pasos(orden, borrador),

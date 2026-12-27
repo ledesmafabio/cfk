@@ -7,7 +7,7 @@ import {
 } from '../logica/presupuesto.js';
 import { enlaceWhatsApp, mensajePresupuesto } from '../logica/whatsapp.js';
 import { h, ir, vigilar } from '../ui/dom.js';
-import { botonConfirmar, mostrarFecha } from '../ui/piezas.js';
+import { botonConfirmar, casilla, mostrarFecha } from '../ui/piezas.js';
 
 const RESPUESTAS = { enviado: 'Esperando respuesta', aceptado: 'Aceptado', rechazado: 'Rechazado', borrador: 'Borrador' };
 
@@ -38,9 +38,9 @@ export function panelPresupuesto(detalle, borrador, refrescar) {
     if (estadoNuevo === 'devueltaSinReparar') ir(`auto/${orden.autoId}`);
   };
 
-  const casillas = acordado && pendientes.length > 0 && h('div', {}, pendientes.map((i) => h('label', { class: 'marcar' },
-    h('input', { type: 'checkbox', checked: marcado(i), onchange: (e) => { borrador.elegidos.set(i.id, e.target.checked); refrescar(); } }),
-    h('span', {}, i.descripcion))));
+  const casillas = acordado && pendientes.length > 0 && h('div', {}, pendientes.map((i) => casilla(i.descripcion, {
+    checked: marcado(i), onchange: (e) => { borrador.elegidos.set(i.id, e.target.checked); refrescar(); },
+  })));
   const botonEnviar = (texto) => h('button', { class: 'boton principal', type: 'button', disabled: !elegidos.length, onclick: enviar },
     `${texto} (${mostrarPesos(totalDe(elegidos))})`);
 

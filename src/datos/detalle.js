@@ -5,22 +5,28 @@ import { congelar, itemsPendientes, totalDe, ultimoPresupuesto } from '../logica
 import { anotarCambioEstado } from './ordenes.js';
 import { refDoc } from './taller.js';
 
-const SUBCOLECCIONES = ['items', 'pagos', 'presupuestos'];
+const SUBCOLECCIONES = ['items', 'pagos', 'presupuestos', 'tickets'];
 const refOrden = (id) => refDoc('ordenes', id);
 
 /**
- * Sigue una orden con sus ítems, pagos y presupuestos. Avisa cuando está todo cargado, con
- * `{ orden, items, pagos, presupuestos }`, o con null si la orden no existe.
+ * Sigue una orden con sus ítems, pagos, presupuestos y tickets. Avisa cuando está todo cargado, con
+ * `{ orden, items, pagos, presupuestos, tickets }`, o con null si la orden no existe.
  */
 export function seguirDetalle(ordenId, avisar, fallo) {
   const partes = {};
   const alDia = {};
+  const huellas = {};
   const recibir = (nombre, valor, foto) => {
+    // La confirmación del servidor llega como otro aviso con los mismos datos. Volver a dibujar ahí
+    // sacaría el foco del campo que se está escribiendo.
+    const huella = JSON.stringify(valor);
+    const cambio = huellas[nombre] !== huella;
+    huellas[nombre] = huella;
     partes[nombre] = ORDENAR[nombre]?.(valor) ?? valor;
     alDia[nombre] = !foto.metadata.fromCache && !foto.metadata.hasPendingWrites;
     if (partes.orden === null) avisar(null);
     else if (['orden', ...SUBCOLECCIONES].every((n) => partes[n])) {
-      avisar({ ...partes });
+      if (cambio) avisar({ ...partes });
       if (Object.values(alDia).every(Boolean)) corregirTotales(partes).catch(console.error);
     }
   };
@@ -39,6 +45,7 @@ const ORDENAR = {
   items: (items) => items.sort((a, b) => (
     ORDEN_TIPOS.indexOf(a.tipo) - ORDEN_TIPOS.indexOf(b.tipo) || a.descripcion.localeCompare(b.descripcion, 'es'))),
   pagos: (pagos) => pagos.sort((a, b) => a.numeroEntrega - b.numeroEntrega),
+  tickets: (tickets) => tickets.sort((a, b) => a.fecha.toMillis() - b.fecha.toMillis()),
 };
 
 function camposDeCobro(items, pagos) {
@@ -135,5 +142,33 @@ export function responderPresupuesto({ orden, items, pagos }, presupuesto, { ace
     lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => !salen.includes(i)), pagos));
   }
   anotarCambioEstado(lote, orden, estadoNuevo);
+  return lote.commit();
+}
+
+/** Crea o reemplaza un ticket y deja vinculados a él solo los ítems de `itemIds`. */
+export function guardarTicket({ orden, items }, { id, fecha, ...ticket }, itemIds) {
+  const lote = writeBatch(db);
+  const tickets = collection(refOrden(orden.id), 'tickets');
+  const ref = id ? doc(tickets, id) : doc(tickets);
+  lote.set(ref, { ...ticket, fecha: Timestamp.fromDate(fecha) });
+  for (const item of items) {
+    const ticketId = itemIds.includes(item.id) ? ref.id : null;
+    if (ticketId || item.ticketId === ref.id) lote.update(doc(refOrden(orden.id), 'items', item.id), { ticketId });
+  }
+  return lote.commit();
+}
+
+export function borrarTicket({ orden, items }, id) {
+  const lote = writeBatch(db);
+  lote.delete(doc(refOrden(orden.id), 'tickets', id));
+  items.filter((i) => i.ticketId === id).forEach((i) => lote.update(doc(refOrden(orden.id), 'items', i.id), { ticketId: null }));
+  return lote.commit();
+}
+
+/** Guarda el registro de service y actualiza los kilómetros del auto. */
+export function guardarService(orden, { fecha, ...service }) {
+  const lote = writeBatch(db);
+  lote.update(refOrden(orden.id), { service: { ...service, fecha: Timestamp.fromDate(fecha) } });
+  lote.update(refDoc('autos', orden.autoId), { kmUltimo: service.km, proximoCambioKm: service.kmProximoCambio });
   return lote.commit();
 }

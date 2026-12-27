@@ -53,10 +53,6 @@ En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions
 - `src/pantallas/` y `src/ui/`: la interfaz.
 - `src/sesion.js`: el login. Es lo único que cambia al pasar a APK.
 
-## Qué falta
-
-- En la orden: tickets y registro de service.
-
 ## Más adelante: APK
 
 La idea es envolver esta misma app con [Capacitor](https://capacitorjs.com). Las rutas ya son relativas, así que funciona sin servidor. Google no permite su login con ventana emergente dentro de una app de Android: ahí `entrar()` de `src/sesion.js` pasa a usar el login nativo, con [@capacitor-firebase/authentication](https://github.com/capawesome-team/capacitor-firebase).

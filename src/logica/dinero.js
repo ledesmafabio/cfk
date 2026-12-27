@@ -9,6 +9,19 @@ export function mostrarPesos(centavos) {
   return `${centavos < 0 ? '-' : ''}$ ${pesos}${decimales}`;
 }
 
+/** Centavos → texto para editar en un campo: 1250050 → "12500,50". */
+export function pesosEditables(centavos) {
+  if (centavos === undefined || centavos === null) return '';
+  const resto = centavos % 100;
+  return `${Math.trunc(centavos / 100)}${resto ? `,${String(resto).padStart(2, '0')}` : ''}`;
+}
+
+/** "1,5" → 1.5. Devuelve null si no es una cantidad mayor que cero. */
+export function leerCantidad(texto) {
+  const t = String(texto ?? '').trim().replace(',', '.');
+  return /^\d+(\.\d{1,3})?$/.test(t) && Number(t) > 0 ? Number(t) : null;
+}
+
 /**
  * Lo que escribe el mecánico → centavos. El punto separa miles y la coma decimales.
  * Devuelve null si no es un importe válido.

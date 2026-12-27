@@ -1,3 +1,6 @@
+/** Importe de un ítem en centavos. El envío es solo de terceros de otra localidad. */
+export const importeItem = (item) => Math.round((item.cantidad ?? 1) * item.precio) + (item.costoEnvio ?? 0);
+
 /**
  * Totales de una orden, en centavos (CONTEXTO.md, sección 6, regla 6).
  * Lo que compró el cliente se registra pero no suma.
@@ -7,11 +10,10 @@ export function calcularTotales(items, pagos) {
   let repuestos = 0;
 
   for (const item of items) {
-    const importe = Math.round((item.cantidad ?? 1) * item.precio);
     if (item.tipo === 'manoObra' || item.tipo === 'revision') {
-      manoObra += importe;
+      manoObra += importeItem(item);
     } else if (item.compradoPor === 'mecanico') {
-      repuestos += importe + (item.costoEnvio ?? 0);
+      repuestos += importeItem(item);
     }
   }
 

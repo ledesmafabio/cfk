@@ -1,10 +1,13 @@
 import { datos } from '../datos/taller.js';
 import { nombreAuto } from '../datos/autos.js';
-import { cambiarEstado, crearOrden, seguirOrden } from '../datos/ordenes.js';
+import { seguirDetalle } from '../datos/detalle.js';
+import { cambiarEstado, crearOrden } from '../datos/ordenes.js';
 import { ESTADOS, ESTADOS_FINALES, estadosSiguientes } from '../logica/estados.js';
 import { correspondeCambioAceite } from '../logica/service.js';
 import { avisar, h, ir, vigilar } from '../ui/dom.js';
-import { campo, camposNumero, chapa, elegir, encabezado, etiquetaEstado, leerEntero, mostrarFecha, mostrarKm, vacio } from '../ui/piezas.js';
+import { botonConfirmar, campo, camposNumero, chapa, elegir, encabezado, etiquetaEstado, leerEntero, mostrarFecha, mostrarKm, vacio } from '../ui/piezas.js';
+import { listaItems } from './item.js';
+import { panelPresupuesto } from './presupuesto.js';
 
 const TRASLADOS = { cliente: 'Lo trae el cliente', mecanico: 'Lo busco yo', grua: 'Grúa' };
 const ENTREGAS = { taller: 'En el taller', domicilio: 'A domicilio' };
@@ -71,14 +74,17 @@ export function ordenNueva({ params: [patente] }) {
 }
 
 export function fichaOrden({ params: [id], vivo, alSalir }) {
-  let orden;
+  let detalle;
   let refrescar = () => {};
-  alSalir(seguirOrden(id, (o) => { orden = o; refrescar(); }, (e) => { console.error(e); orden = null; refrescar(); }));
+  // Lo que se está escribiendo o eligiendo, para no perderlo si la pantalla se vuelve a dibujar.
+  const borrador = { elegidos: new Map() };
+  alSalir(seguirDetalle(id, (d) => { detalle = d; refrescar(); }, (e) => { console.error(e); detalle = null; refrescar(); }));
 
   return vivo((volverADibujar) => {
     refrescar = volverADibujar;
-    if (orden === undefined) return [encabezado('Orden', 'tablero'), h('p', { class: 'tenue' }, 'Cargando…')];
-    if (orden === null) return [encabezado('Orden', 'tablero'), vacio('No se encontró esta orden.')];
+    if (detalle === undefined) return [encabezado('Orden', 'tablero'), h('p', { class: 'tenue' }, 'Cargando…')];
+    if (detalle === null) return [encabezado('Orden', 'tablero'), vacio('No se encontró esta orden.')];
+    const { orden } = detalle;
     const { fechas } = orden;
     const filas = [
       ['Cliente', orden.clienteNombre],
@@ -98,27 +104,32 @@ export function fichaOrden({ params: [id], vivo, alSalir }) {
       h('a', { class: 'fila enlace', href: `#/auto/${orden.autoId}` }, chapa(orden.patente, true), h('span', {}, nombreAuto(datos.autos.get(orden.autoId)))),
       etiquetaEstado(orden.estado),
       orden.descripcionCliente && h('p', { class: 'cita' }, orden.descripcionCliente),
-      pasos(orden),
+      orden.diagnosticoInicial && h('section', {}, h('h2', {}, 'Diagnóstico'), h('p', { class: 'cita' }, orden.diagnosticoInicial)),
+      listaItems(detalle),
+      panelPresupuesto(detalle, borrador, volverADibujar),
+      pasos(orden, borrador),
       h('dl', { class: 'datos' }, filas.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
     ];
   });
 }
 
-function pasos(orden) {
-  const siguientes = estadosSiguientes(orden);
+function pasos(orden, borrador) {
+  // Enviar y responder un presupuesto se hace desde su propio panel.
+  const siguientes = orden.estado === 'presupuestoEnviado' ? [] : estadosSiguientes(orden).filter((e) => e !== 'presupuestoEnviado');
   if (!siguientes.length) return null;
-  const km = siguientes.includes('entregada') && campo('kmEgreso', 'Kilómetros al entregar', camposNumero);
-  return h('section', { class: 'panel' }, h('h2', {}, 'Pasar a'), km, siguientes.map((estado, i) => {
-    let confirmado = !ESTADOS_FINALES.includes(estado); // los finales no tienen vuelta atrás
-    const boton = h('button', { class: `boton${i === 0 ? ' principal' : ''}`, type: 'button', onclick: () => {
-      if (!confirmado) {
-        confirmado = true;
-        boton.textContent = `Tocá de nuevo para confirmar: ${ESTADOS[estado].toLowerCase()}`;
-        return;
-      }
-      vigilar(cambiarEstado(orden, estado, { kmEgreso: km && leerEntero(km.querySelector('input').value) }));
-      if (ESTADOS_FINALES.includes(estado)) ir(`auto/${orden.autoId}`);
-    } }, ESTADOS[estado]);
-    return boton;
-  }));
+  const recordar = (nombre) => ({ value: borrador[nombre] ?? '', oninput: (e) => { borrador[nombre] = e.target.value; } });
+
+  const pasar = (estado) => {
+    const extra = {};
+    if (estado === 'diagnosticado') extra.diagnosticoInicial = (borrador.diagnostico ?? '').trim();
+    if (estado === 'entregada') extra.kmEgreso = leerEntero(borrador.kmEgreso);
+    vigilar(cambiarEstado(orden, estado, extra));
+    if (ESTADOS_FINALES.includes(estado)) ir(`auto/${orden.autoId}`);
+  };
+  return h('section', { class: 'panel' }, h('h2', {}, 'Pasar a'),
+    siguientes.includes('diagnosticado') && campo('diagnostico', 'Diagnóstico', { largo: true, rows: 2, ...recordar('diagnostico') }),
+    siguientes.includes('entregada') && campo('kmEgreso', 'Kilómetros al entregar', { ...camposNumero, ...recordar('kmEgreso') }),
+    siguientes.map((estado, i) => (ESTADOS_FINALES.includes(estado)
+      ? botonConfirmar(ESTADOS[estado], () => pasar(estado), { principal: i === 0 })
+      : h('button', { class: `boton${i === 0 ? ' principal' : ''}`, type: 'button', onclick: () => pasar(estado) }, ESTADOS[estado]))));
 }

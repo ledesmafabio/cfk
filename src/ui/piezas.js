@@ -37,6 +37,20 @@ export function elegir(nombre, texto, opciones, elegido) {
       h('label', {}, h('input', { type: 'radio', name: nombre, value: valor, checked: valor === elegido }), h('span', {}, t)))));
 }
 
+/** Botón para algo sin vuelta atrás: el primer toque pide confirmación. */
+export function botonConfirmar(texto, accion, { principal = false } = {}) {
+  let confirmado = false;
+  const boton = h('button', { class: `boton${principal ? ' principal' : ''}`, type: 'button', onclick: () => {
+    if (confirmado) {
+      accion();
+      return;
+    }
+    confirmado = true;
+    boton.textContent = `Tocá de nuevo para confirmar: ${texto.toLowerCase()}`;
+  } }, texto);
+  return boton;
+}
+
 export const camposNumero = { inputmode: 'numeric', pattern: '[0-9.]*', title: 'Solo números' };
 /** "85.000" → 85000; vacío → null. */
 export const leerEntero = (texto) => {

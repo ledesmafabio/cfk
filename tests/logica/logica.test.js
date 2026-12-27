@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { formatoPatente, mostrarPatente, normalizarPatente } from '../../src/logica/patente.js';
-import { leerPesos, mostrarPesos } from '../../src/logica/dinero.js';
+import { leerCantidad, leerPesos, mostrarPesos, pesosEditables } from '../../src/logica/dinero.js';
 import { avisarPorEntregas, calcularEstadoCobro, calcularTotales } from '../../src/logica/totales.js';
 import { ESTADOS, ESTADOS_ACTIVOS, estadosSiguientes, puedePasar } from '../../src/logica/estados.js';
 import { calcularGarantiaHasta, estaEnGarantia } from '../../src/logica/garantia.js';
 import { correspondeCambioAceite, proponerProximoCambio } from '../../src/logica/service.js';
+import { coincide, congelar, hayTrabajoAcordado, itemsPendientes, ultimoPresupuesto } from '../../src/logica/presupuesto.js';
 import { enlaceWhatsApp, mensajePresupuesto, normalizarTelefono } from '../../src/logica/whatsapp.js';
 
 describe('patente', () => {
@@ -122,5 +123,42 @@ describe('WhatsApp', () => {
     const url = new URL(enlaceWhatsApp('5491155551234', texto));
     expect(url.pathname).toBe('/5491155551234');
     expect(url.searchParams.get('text')).toBe(texto);
+  });
+});
+
+describe('cantidades y edición de importes', () => {
+  it.each([['1,5', 1.5], ['2', 2], ['0.25', 0.25], ['0', null], ['', null], ['-1', null], ['dos', null]])(
+    'cantidad "%s"', (t, esperado) => expect(leerCantidad(t)).toBe(esperado));
+  it.each([0, 5, 1250050, 1250000])('un importe se edita sin perder centavos: %i', (c) => expect(leerPesos(pesosEditables(c))).toBe(c));
+});
+
+describe('presupuesto', () => {
+  const item = (id, extra) => ({ id, tipo: 'manoObra', descripcion: id, cantidad: 1, precio: 100, compradoPor: 'mecanico', ...extra });
+  const v1 = { id: 'p1', version: 1, estado: 'aceptado' };
+  const v2 = { id: 'p2', version: 2, estado: 'enviado' };
+
+  it('el último es el de mayor versión', () => {
+    expect(ultimoPresupuesto([v2, v1])).toBe(v2);
+    expect(ultimoPresupuesto([])).toBeNull();
+  });
+  it('un adicional lleva solo lo que no se aceptó antes', () => {
+    const items = [item('a', { presupuestoId: 'p1' }), item('b', { presupuestoId: 'p2' }), item('c')];
+    expect(itemsPendientes(items, [v1, v2]).map((i) => i.id)).toEqual(['b', 'c']);
+  });
+  it('solo se puede seguir tras un rechazo si había algo acordado', () => {
+    expect(hayTrabajoAcordado({ tipo: 'reparacion' }, [v2])).toBe(false);
+    expect(hayTrabajoAcordado({ tipo: 'reparacion' }, [v1, v2])).toBe(true);
+    expect(hayTrabajoAcordado({ tipo: 'service' }, [])).toBe(true);
+  });
+  it('detecta cambios posteriores al envío, sin importar el orden', () => {
+    const detalle = congelar([item('a'), item('b')]);
+    expect(coincide(detalle, [item('b', { presupuestoId: 'p2', estadoRepuesto: 'pedido' }), item('a')])).toBe(true);
+    expect(coincide(detalle, [item('a')])).toBe(false);
+    expect(coincide(detalle, [item('a'), item('b', { precio: 101 })])).toBe(false);
+  });
+  it('el mensaje adicional aclara cómo queda el total', () => {
+    const texto = mensajePresupuesto({ clienteNombre: 'Ana', auto: '', patente: 'ABC123', items: [item('Bomba')], total: 100, totalAnterior: 900 });
+    expect(texto).toContain('un presupuesto adicional del (ABC 123)');
+    expect(texto).toContain('*Total adicional: $ 1*\nSumado a lo anterior queda en $ 10.');
   });
 });

@@ -12,6 +12,7 @@ import { buscar } from './pantallas/buscar.js';
 import { fichaAuto } from './pantallas/auto.js';
 import { formularioAuto, formularioCliente, formularioTaller } from './pantallas/formularios.js';
 import { fichaOrden, ordenNueva } from './pantallas/orden.js';
+import { formularioItem } from './pantallas/item.js';
 
 const RUTAS = {
   tablero,
@@ -22,6 +23,7 @@ const RUTAS = {
   'cliente-editar': formularioCliente,
   'orden-nueva': ordenNueva,
   orden: fichaOrden,
+  item: formularioItem,
   taller: formularioTaller,
 };
 const MENU = { tablero: 'Taller', buscar: 'Buscar', taller: 'Ajustes' };
@@ -44,6 +46,8 @@ function dibujarPantalla() {
     return;
   }
   mostrar();
+  const aviso = document.querySelector('#aviso');
+  if (aviso.dataset.tipo === 'info') aviso.hidden = true;
   const alSalir = (fn) => limpiar.push(fn);
   /** Zona que se vuelve a dibujar cuando cambian los datos. */
   const vivo = (dibujar) => {

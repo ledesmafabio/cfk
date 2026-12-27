@@ -1,0 +1,116 @@
+import { collection, doc, onSnapshot, Timestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { db } from '../firebase.js';
+import { calcularEstadoCobro, calcularTotales } from '../logica/totales.js';
+import { congelar, itemsPendientes, totalDe, ultimoPresupuesto } from '../logica/presupuesto.js';
+import { anotarCambioEstado } from './ordenes.js';
+import { refDoc } from './taller.js';
+
+const SUBCOLECCIONES = ['items', 'pagos', 'presupuestos'];
+const refOrden = (id) => refDoc('ordenes', id);
+
+/**
+ * Sigue una orden con sus ítems, pagos y presupuestos. Avisa cuando está todo cargado, con
+ * `{ orden, items, pagos, presupuestos }`, o con null si la orden no existe.
+ */
+export function seguirDetalle(ordenId, avisar, fallo) {
+  const partes = {};
+  const alDia = {};
+  const recibir = (nombre, valor, foto) => {
+    partes[nombre] = nombre === 'items' ? ordenarItems(valor) : valor;
+    alDia[nombre] = !foto.metadata.fromCache && !foto.metadata.hasPendingWrites;
+    if (partes.orden === null) avisar(null);
+    else if (['orden', ...SUBCOLECCIONES].every((n) => partes[n])) {
+      avisar({ ...partes });
+      if (Object.values(alDia).every(Boolean)) corregirTotales(partes).catch(console.error);
+    }
+  };
+  const opciones = { includeMetadataChanges: true };
+  const cortes = [
+    onSnapshot(refOrden(ordenId), opciones, (d) => recibir('orden', d.exists() ? { id: d.id, ...d.data() } : null, d), fallo),
+    ...SUBCOLECCIONES.map((nombre) => onSnapshot(collection(refOrden(ordenId), nombre), opciones, (foto) => (
+      recibir(nombre, foto.docs.map((d) => ({ id: d.id, ...d.data() })), foto)), fallo)),
+  ];
+  return () => cortes.forEach((c) => c());
+}
+
+// El mismo orden en la pantalla y en el mensaje al cliente.
+const ORDEN_TIPOS = ['manoObra', 'repuesto', 'insumo', 'tercero', 'revision'];
+const ordenarItems = (items) => items.sort((a, b) => (
+  ORDEN_TIPOS.indexOf(a.tipo) - ORDEN_TIPOS.indexOf(b.tipo) || a.descripcion.localeCompare(b.descripcion, 'es')));
+
+function camposDeCobro(items, pagos) {
+  const totales = calcularTotales(items, pagos);
+  return { totales, estadoCobro: calcularEstadoCobro(totales) };
+}
+
+/** Si se cargó algo sin conexión o desde otro dispositivo, los totales guardados pueden quedar viejos. */
+async function corregirTotales({ orden, items, pagos }) {
+  const campos = camposDeCobro(items, pagos);
+  const iguales = campos.estadoCobro === orden.estadoCobro
+    && Object.keys(campos.totales).every((k) => campos.totales[k] === orden.totales[k]);
+  if (!iguales) await updateDoc(refOrden(orden.id), campos);
+}
+
+/** Crea o reemplaza un ítem y recalcula los totales en la misma operación. */
+export function guardarItem({ orden, items, pagos }, { id, ...item }) {
+  const lote = writeBatch(db);
+  const ref = id ? doc(refOrden(orden.id), 'items', id) : doc(collection(refOrden(orden.id), 'items'));
+  lote.set(ref, item);
+  lote.update(refOrden(orden.id), camposDeCobro([...items.filter((i) => i.id !== id), item], pagos));
+  return lote.commit();
+}
+
+export function borrarItem({ orden, items, pagos }, id) {
+  const lote = writeBatch(db);
+  lote.delete(doc(refOrden(orden.id), 'items', id));
+  lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => i.id !== id), pagos));
+  return lote.commit();
+}
+
+/**
+ * Registra un presupuesto enviado con los ítems elegidos. Si había otro esperando respuesta,
+ * lo reemplaza: el anterior queda como rechazado.
+ */
+export function registrarPresupuesto({ orden, items, presupuestos }, elegidos) {
+  const lote = writeBatch(db);
+  const ahora = Timestamp.now();
+  const anterior = ultimoPresupuesto(presupuestos);
+  const ref = doc(collection(refOrden(orden.id), 'presupuestos'));
+
+  lote.set(ref, {
+    version: (anterior?.version ?? 0) + 1,
+    total: totalDe(elegidos),
+    detalle: congelar(elegidos),
+    estado: 'enviado',
+    enviadoEn: ahora,
+    respondidoEn: null,
+    canal: 'whatsapp',
+  });
+  if (anterior?.estado === 'enviado') {
+    lote.update(doc(refOrden(orden.id), 'presupuestos', anterior.id), { estado: 'rechazado', respondidoEn: ahora });
+  }
+  const ids = new Set(elegidos.map((i) => i.id));
+  for (const item of itemsPendientes(items, presupuestos)) {
+    lote.update(doc(refOrden(orden.id), 'items', item.id), { presupuestoId: ids.has(item.id) ? ref.id : null });
+  }
+  if (orden.estado !== 'presupuestoEnviado') anotarCambioEstado(lote, orden, 'presupuestoEnviado');
+  return lote.commit();
+}
+
+/**
+ * Anota la respuesta del cliente. Si rechaza, los ítems de ese presupuesto salen de la orden para no
+ * cobrarlos (quedan en el detalle del presupuesto); la revisión se cobra igual.
+ */
+export function responderPresupuesto({ orden, items, pagos }, presupuesto, { aceptado, estadoNuevo }) {
+  const lote = writeBatch(db);
+  lote.update(doc(refOrden(orden.id), 'presupuestos', presupuesto.id), {
+    estado: aceptado ? 'aceptado' : 'rechazado', respondidoEn: Timestamp.now(),
+  });
+  if (!aceptado) {
+    const salen = items.filter((i) => i.presupuestoId === presupuesto.id && i.tipo !== 'revision');
+    salen.forEach((i) => lote.delete(doc(refOrden(orden.id), 'items', i.id)));
+    lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => !salen.includes(i)), pagos));
+  }
+  anotarCambioEstado(lote, orden, estadoNuevo);
+  return lote.commit();
+}

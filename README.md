@@ -55,7 +55,7 @@ En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions
 
 ## Qué falta
 
-- En la orden: ítems, tickets, presupuesto por WhatsApp, pagos y registro de service. Los cálculos ya están en `src/logica/`.
+- En la orden: tickets, pagos y registro de service.
 - Pantalla de clientes que deben.
 
 ## Más adelante: APK

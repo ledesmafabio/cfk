@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reemplaza a google-services.json. Son los mismos datos públicos de src/firebase-config.js. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:594659739435:web:23ee8dfc93903be54ba76e</string>
+    <string name="google_api_key" translatable="false">AIzaSyA_xayqf4_6getByEto_Iji2ZpcwVAG3wc</string>
+    <string name="project_id" translatable="false">taller-cfk</string>
+    <!-- Cliente web de OAuth: es el que Firebase acepta en el token del login con Google. -->
+    <string name="default_web_client_id" translatable="false">594659739435-l9ilm3r2jde0rgdrmpf369u8kn0hbjeg.apps.googleusercontent.com</string>
+</resources>

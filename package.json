@@ -9,13 +9,19 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run tests/logica",
-    "test:reglas": "firebase emulators:exec --only firestore --project demo-taller-cfk \"vitest run tests/reglas\""
+    "test:reglas": "firebase emulators:exec --only firestore --project demo-taller-cfk \"vitest run tests/reglas\"",
+    "build:apk": "vite build --mode apk --outDir dist-apk && cap sync android"
   },
   "dependencies": {
-    "firebase": "^13.5.1",
-    "@fontsource/rajdhani": "^6.0.0"
+    "@capacitor-firebase/authentication": "^9.0.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@fontsource/rajdhani": "^6.0.0",
+    "firebase": "^13.5.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@firebase/rules-unit-testing": "^6.0.0",
     "firebase-tools": "^16.0.1",
     "vite": "^8.4.6",

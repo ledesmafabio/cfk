@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   // Rutas relativas: funciona en usuario.github.io/<repo>/ y también adentro de un APK.
   base: './',
-  plugins: [
+  // El APK ya trae los archivos adentro: con la caché de la app web, al actualizarlo se vería la versión vieja.
+  plugins: mode === 'apk' ? [] : [
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
@@ -24,4 +25,4 @@ export default defineConfig({
       workbox: { globPatterns: ['**/*.{js,css,html,woff2,png,jpg}'] },
     }),
   ],
-});
+}));

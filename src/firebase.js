@@ -9,6 +9,8 @@ import { firebaseConfig } from './firebase-config.js';
 
 /** `npm run dev:local` trabaja contra Firebase simulado en la computadora, sin tocar datos reales. */
 export const esLocal = import.meta.env.MODE === 'simulado';
+/** Compilada con `npm run build:apk`, para la app de Android. */
+export const esApk = import.meta.env.MODE === 'apk';
 export const hayConfiguracion = esLocal || Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
 export let auth;
@@ -20,7 +22,7 @@ if (hayConfiguracion) {
     persistence: [indexedDBLocalPersistence, browserLocalPersistence],
     // En celulares se prepara al abrir la app: si se cargara recién al tocar "Entrar", el navegador
     // podría bloquear la ventana de Google.
-    popupRedirectResolver: esLocal ? undefined : browserPopupRedirectResolver,
+    popupRedirectResolver: esLocal || esApk ? undefined : browserPopupRedirectResolver,
   });
   db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),

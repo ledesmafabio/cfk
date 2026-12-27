@@ -1,7 +1,10 @@
 node_modules
 dist
+dist-apk
 .env*
 *-debug.log
 .firebase
 firebase-debug.log
 *serviceAccount*.json
+*.keystore
+*.jks

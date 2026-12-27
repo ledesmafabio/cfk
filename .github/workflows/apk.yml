@@ -1,0 +1,91 @@
+name: Generar APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:apk
+      - name: Preparar la firma
+        env:
+          FIRMA_BASE64: ${{ secrets.FIRMA_BASE64 }}
+        run: |
+          if [ -n "$FIRMA_BASE64" ]; then
+            echo "$FIRMA_BASE64" | base64 -d > "$RUNNER_TEMP/firma.keystore"
+            echo "FIRMA_ARCHIVO=$RUNNER_TEMP/firma.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Faltan los secretos de la firma: el APK sale sin firmar y no se puede instalar."
+          fi
+      - name: Compilar
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+        run: ./gradlew assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cfk-taller-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  # TEMPORAL: comprobación en un emulador
+  emulador:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cfk-taller-apk
+          path: apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore t.ks -alias t -keyalg RSA -storepass prueba1 -dname CN=t
+          $BT/zipalign -p 4 apk/*.apk a.apk && $BT/apksigner sign --ks t.ks --ks-pass pass:prueba1 a.apk
+          cat > p.sh <<'S'
+          adb install a.apk
+          adb logcat -c
+          adb shell am start -W -n io.github.ledesmafabio.cfk/.MainActivity
+          sleep 25; adb exec-out screencap -p > 1.png
+          adb shell input tap 540 2050
+          sleep 12; adb exec-out screencap -p > 2.png
+          adb shell input keyevent BACK; sleep 3; adb exec-out screencap -p > 3.png
+          adb shell am start -W -n io.github.ledesmafabio.cfk/.MainActivity; sleep 5; adb exec-out screencap -p > 4.png
+          adb logcat -d > log.txt
+          grep -E "Capacitor|AndroidRuntime|FATAL|Firebase|Credential" log.txt | tail -80
+          S
+      - uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: bash p.sh
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulador
+          path: |
+            *.png
+            log.txt

@@ -49,14 +49,34 @@ En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions
 | `npm test` | Tests de las reglas de negocio |
 | `npm run test:reglas` | Tests de seguridad de Firestore. Necesita Java 25 |
 | `npm run build` | Genera la versión para publicar en `dist/` |
+| `npm run build:apk` | Prepara el proyecto Android. Necesita Node 24 |
 
 ## Cómo está organizada
 
 - `src/logica/`: cálculos y reglas del taller, sin pantalla ni base de datos. Todo con tests.
 - `src/datos/`: lectura y escritura en Firestore.
 - `src/pantallas/` y `src/ui/`: la interfaz.
-- `src/sesion.js`: el login. Es lo único que cambia al pasar a APK.
+- `src/sesion.js`: el login, con ventana de Google en la web y con las cuentas del celular en el APK.
 
-## Más adelante: APK
+## APK para Android
 
-La idea es envolver esta misma app con [Capacitor](https://capacitorjs.com). Las rutas ya son relativas, así que funciona sin servidor. Google no permite su login con ventana emergente dentro de una app de Android: ahí `entrar()` de `src/sesion.js` pasa a usar el login nativo, con [@capacitor-firebase/authentication](https://github.com/capawesome-team/capacitor-firebase).
+[Capacitor](https://capacitorjs.com) mete esta misma app adentro de una app de Android. La versión web no cambia. La configuración está en `capacitor.config.json` y el proyecto Android en `android/`.
+
+GitHub arma el APK en cada pull request y en cada cambio de `main`: en **Actions → Generar APK**, abrí la última ejecución y bajá `cfk-taller-apk` de **Artifacts**. Es un zip con el APK adentro. El APK no se actualiza solo: hay que instalar el nuevo encima del anterior.
+
+### Registrar la app en Firebase (una sola vez)
+
+En la [configuración del proyecto](https://console.firebase.google.com/project/taller-cfk/settings/general), **Agregar app → Android**, con el paquete `io.github.ledesmafabio.cfk` y la huella SHA-1 de la clave de firma. Sin eso, Google rechaza el ingreso desde el APK. No hace falta descargar `google-services.json`: los datos ya están en `android/app/src/main/res/values/firebase.xml`.
+
+### Firma
+
+El APK se firma con una clave que **no está en el repositorio**. Si se pierde, para actualizar la app hay que desinstalarla y registrar la huella nueva. GitHub la lee de dos secretos (**Settings → Secrets and variables → Actions**):
+
+- `FIRMA_BASE64`: el archivo de la clave, en base64.
+- `FIRMA_CLAVE`: su contraseña.
+
+Sin esos secretos el APK sale sin firmar y no se puede instalar.
+
+### Compilarlo en tu computadora
+
+Necesitás Node 24 y Android Studio. `npm run build:apk` prepara los archivos y `npx cap open android` abre el proyecto. Al ejecutarlo desde Android Studio se firma con otra clave, así que para entrar con Google hay que agregar también esa huella en Firebase.

@@ -59,7 +59,7 @@ function datosDelAuto(auto) {
 }
 
 function listaHistorial(historial, error) {
-  if (error) return h('p', { class: 'nota error' }, 'No se pudo cargar el historial. Si la app es nueva, puede faltar publicar los índices de Firestore (README.md).');
+  if (error) return h('p', { class: 'nota error' }, 'No se pudo cargar el historial.');
   if (!historial) return h('p', { class: 'tenue' }, 'Cargando…');
   if (!historial.length) return h('p', { class: 'tenue' }, 'Todavía no tiene órdenes.');
   return historial.map((o) => h('a', { class: 'tarjeta', href: `#/orden/${o.id}` },

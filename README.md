@@ -15,22 +15,16 @@ App web instalable para llevar clientes, autos y órdenes de trabajo del taller.
 
 Si PowerShell dice que no puede ejecutar scripts, abrí una terminal **Command Prompt** desde la flecha al lado del `+`.
 
-## Conectar Firebase (una sola vez)
+## Firebase
 
-En la [consola de Firebase](https://console.firebase.google.com), con el plan gratis Spark:
+La app usa el proyecto [taller-cfk](https://console.firebase.google.com/project/taller-cfk), en el plan gratis Spark. Los datos de conexión están en `src/firebase-config.js`. En la consola tiene que estar configurado:
 
-1. Creá un proyecto. Google Analytics no hace falta.
-2. **Authentication**: activá el proveedor **Google**. En **Configuración → Dominios autorizados** agregá `ledesmafabio.github.io`.
-3. **Firestore Database**: creá la base en modo producción. La ubicación no se puede cambiar después; `southamerica-east1` (San Pablo) es la más cercana.
-4. **Configuración del proyecto → Tus apps**: agregá una app web y copiá sus datos en `src/firebase-config.js`.
-5. Publicá las reglas de seguridad y los índices, con el id de tu proyecto:
+1. **Authentication → Método de acceso**: **Google** habilitado.
+2. **Authentication → Configuración → Dominios autorizados**: `ledesmafabio.github.io`.
+3. **Firestore Database**: base creada en modo producción. La ubicación no se puede cambiar después; `southamerica-east1` (San Pablo) es la más cercana.
+4. **Firestore Database → Reglas**: el contenido de [firestore.rules](firestore.rules). Si cambia ese archivo, hay que volver a pegarlo y publicarlo.
 
-   ```
-   npx firebase login
-   npx firebase deploy --only firestore --project ID-DEL-PROYECTO
-   ```
-
-Los datos de `firebase-config.js` pueden estar en un repositorio público: lo que protege la información son las reglas de `firestore.rules`. Nunca subas claves de cuentas de servicio.
+Los datos de `firebase-config.js` pueden estar en un repositorio público: lo que protege la información son esas reglas. Nunca subas claves de cuentas de servicio.
 
 ## Publicar
 

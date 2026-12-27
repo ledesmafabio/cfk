@@ -77,8 +77,7 @@ patente, marca, modelo, anio (number), color, vin (opcional), clienteId, kmUltim
 - **`turnos/{tu}`** (versión 2, no implementar todavía): fecha, autoId, clienteId, motivo, estado.
 
 ### Índices
-- Historial de un auto: `ordenes` por `autoId` + `fechas.ingreso` descendente, y otro con `tipo` para filtrar services.
-- Clientes que deben: `ordenes` por `estadoCobro` + `fechas.entrega`.
+No hacen falta índices compuestos: el historial de un auto (`autoId`) y las deudas (`estadoCobro`) se filtran por un solo campo y se ordenan en la app, porque son pocas órdenes.
 
 ## 5. Estados de la orden
 

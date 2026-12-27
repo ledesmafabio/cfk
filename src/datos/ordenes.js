@@ -1,5 +1,5 @@
 import {
-  doc, onSnapshot, orderBy, query, runTransaction, Timestamp, where, writeBatch,
+  doc, onSnapshot, query, runTransaction, Timestamp, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { ESTADOS_FINALES, puedePasar } from '../logica/estados.js';
@@ -66,15 +66,21 @@ export function anotarCambioEstado(lote, orden, estadoNuevo, datosExtra = {}) {
   lote.set(doc(refColeccion('ordenes', orden.id, 'eventos')), evento(orden.estado, estadoNuevo, ahora));
 }
 
+// Se ordena acá y no en la consulta: son pocas órdenes y así Firestore no necesita índices compuestos.
+const lista = (foto) => foto.docs.map((d) => ({ id: d.id, ...d.data() }));
+const milis = (marca) => marca?.toMillis() ?? 0;
+
+/** Órdenes de un auto, de la más nueva a la más vieja. */
 export function seguirHistorial(autoId, avisar, fallo) {
-  const consulta = query(refColeccion('ordenes'), where('autoId', '==', autoId), orderBy('fechas.ingreso', 'desc'));
-  return onSnapshot(consulta, (foto) => avisar(foto.docs.map((d) => ({ id: d.id, ...d.data() }))), fallo);
+  const inicio = (o) => milis(o.fechas.ingreso ?? o.fechas.consulta);
+  const consulta = query(refColeccion('ordenes'), where('autoId', '==', autoId));
+  return onSnapshot(consulta, (foto) => avisar(lista(foto).sort((a, b) => inicio(b) - inicio(a))), fallo);
 }
 
 /** Órdenes sin cobrar del todo, primero las que hace más que se entregaron. */
 export function seguirSinSaldar(avisar, fallo) {
-  const consulta = query(refColeccion('ordenes'), where('estadoCobro', 'in', ['pendiente', 'parcial']), orderBy('fechas.entrega'));
-  return onSnapshot(consulta, (foto) => avisar(foto.docs.map((d) => ({ id: d.id, ...d.data() }))), fallo);
+  const consulta = query(refColeccion('ordenes'), where('estadoCobro', 'in', ['pendiente', 'parcial']));
+  return onSnapshot(consulta, (foto) => avisar(lista(foto).sort((a, b) => milis(a.fechas.entrega) - milis(b.fechas.entrega))), fallo);
 }
 
 const evento = (estadoAnterior, estadoNuevo, fecha) => ({ estadoAnterior, estadoNuevo, fecha, nota: '' });

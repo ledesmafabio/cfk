@@ -16,7 +16,7 @@ export function deudas({ vivo, alSalir }) {
   return vivo((volverADibujar) => {
     refrescar = volverADibujar;
     const titulo = encabezado('Clientes que deben');
-    if (error) return [titulo, h('p', { class: 'nota error' }, 'No se pudieron cargar las deudas. Si la app es nueva, puede faltar publicar los índices de Firestore (README.md).')];
+    if (error) return [titulo, h('p', { class: 'nota error' }, 'No se pudieron cargar las deudas.')];
     if (!ordenes) return [titulo, h('p', { class: 'tenue' }, 'Cargando…')];
     if (!ordenes.length) return [titulo, vacio('Nadie debe nada.')];
     const total = ordenes.reduce((suma, o) => suma + o.totales.saldo, 0);

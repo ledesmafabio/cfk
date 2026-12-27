@@ -97,6 +97,9 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 ## 6. Reglas de negocio
 
 1. **Presupuesto:** se arma con los ítems, se congela en `detalle` al enviarlo y se manda por WhatsApp con un link `https://wa.me/<telefono>?text=<texto codificado>`. El mecánico marca `aceptado` o `rechazado` cuando el cliente contesta, con la fecha.
+   - Si se cambia un ítem antes de la respuesta, se manda una versión nueva y la anterior queda `rechazado`.
+   - Al rechazar, los ítems de ese presupuesto se borran de la orden (quedan en `detalle`), salvo la revisión.
+   - Si se rechaza un presupuesto adicional, se puede seguir con lo ya acordado (vuelve a `enReparacion`) o devolver el auto.
 2. **Fallas nuevas:** las menores se agregan como ítems sin consultar. Las graves generan un presupuesto adicional (nueva versión).
 3. **Mano de obra:** precio por trabajo, sin horas ni tarifa.
 4. **Repuestos, insumos y terceros:** se cobran al costo, sin recargo. Un tercero de otra localidad suma su `costoEnvio`. Lo que compra el cliente se registra pero no suma al importe, y su falla o incompatibilidad corre por cuenta del cliente.

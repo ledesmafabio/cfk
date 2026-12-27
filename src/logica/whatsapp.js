@@ -1,5 +1,6 @@
 import { mostrarPesos } from './dinero.js';
 import { mostrarPatente } from './patente.js';
+import { importeItem } from './totales.js';
 
 /**
  * Teléfono argentino como lo escriba el mecánico → formato de WhatsApp: 549 + característica + número.
@@ -28,22 +29,32 @@ export function enlaceWhatsApp(telefono, texto = '') {
   return `https://wa.me/${telefono}${consulta}`;
 }
 
-/** Mensaje con el presupuesto. No detalla lo que compra el cliente porque no se le cobra. */
-export function mensajePresupuesto({ clienteNombre, auto, patente, items, total }) {
+/**
+ * Mensaje con el presupuesto. No detalla lo que compra el cliente porque no se le cobra.
+ * `totalAnterior` es lo ya acordado, solo para un presupuesto adicional.
+ */
+export function mensajePresupuesto({ clienteNombre, auto, patente, items, total, totalAnterior }) {
   const renglones = items
     .filter((i) => i.compradoPor !== 'cliente')
     .map((i) => {
       const cantidad = (i.cantidad ?? 1) === 1 ? '' : `${String(i.cantidad).replace('.', ',')} x `;
-      const importe = Math.round((i.cantidad ?? 1) * i.precio) + (i.costoEnvio ?? 0);
-      return `- ${cantidad}${i.descripcion}: ${mostrarPesos(importe)}`;
+      return `- ${cantidad}${i.descripcion}: ${mostrarPesos(importeItem(i))}`;
     });
+  const adicional = totalAnterior !== undefined;
   return [
-    `Hola ${clienteNombre}, te paso el presupuesto del ${auto} (${mostrarPatente(patente)}):`,
+    `Hola ${clienteNombre}, te paso ${adicional ? 'un presupuesto adicional' : 'el presupuesto'} del ${nombrarVehiculo(auto, patente)}:`,
     '',
     ...renglones,
     '',
-    `*Total: ${mostrarPesos(total)}*`,
+    `*Total${adicional ? ' adicional' : ''}: ${mostrarPesos(total)}*`,
+    adicional && `Sumado a lo anterior queda en ${mostrarPesos(totalAnterior + total)}.`,
     '',
     '¿Lo hacemos? Avisame y arranco.',
-  ].join('\n');
+  ].filter((r) => r !== false).join('\n');
 }
+
+export function mensajeRecordatorio({ clienteNombre, auto, patente, saldo }) {
+  return `Hola ${clienteNombre}, ¿cómo va? Te recuerdo que por el trabajo del ${nombrarVehiculo(auto, patente)} queda un saldo de *${mostrarPesos(saldo)}*. Cuando puedas, avisame. ¡Gracias!`;
+}
+
+const nombrarVehiculo = (auto, patente) => [auto, `(${mostrarPatente(patente)})`].filter(Boolean).join(' ');

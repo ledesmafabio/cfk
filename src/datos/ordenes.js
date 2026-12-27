@@ -2,7 +2,7 @@ import {
   doc, onSnapshot, orderBy, query, runTransaction, Timestamp, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
-import { puedePasar } from '../logica/estados.js';
+import { ESTADOS_FINALES, puedePasar } from '../logica/estados.js';
 import { calcularGarantiaHasta } from '../logica/garantia.js';
 import { datos, refColeccion, refDoc, refTaller } from './taller.js';
 
@@ -40,35 +40,40 @@ export function crearOrden({ auto, cliente, enTaller, estimacionDias, ...campos 
   });
 }
 
-/** Pasa la orden a otro estado y lo deja anotado en `eventos`. */
-export function cambiarEstado(orden, estadoNuevo, { kmEgreso } = {}) {
+/** Pasa la orden a otro estado. `datosExtra` son campos de la orden que se guardan junto con el cambio. */
+export function cambiarEstado(orden, estadoNuevo, datosExtra) {
+  const lote = writeBatch(db);
+  anotarCambioEstado(lote, orden, estadoNuevo, datosExtra);
+  return lote.commit();
+}
+
+/** Suma a un lote el cambio de estado, con sus fechas, y el registro en `eventos`. */
+export function anotarCambioEstado(lote, orden, estadoNuevo, datosExtra = {}) {
   if (!puedePasar(orden, estadoNuevo)) {
     throw new Error(`Una orden no puede pasar de ${orden.estado} a ${estadoNuevo}`);
   }
   const ahora = Timestamp.now();
-  const cambios = { estado: estadoNuevo };
+  const cambios = { ...datosExtra, estado: estadoNuevo };
   if (estadoNuevo === 'ingresado') {
     cambios['fechas.ingreso'] = ahora;
     cambios['fechas.entregaEstimada'] = sumarDias(ahora, orden.estimacionDias);
   }
-  if (estadoNuevo === 'entregada' || estadoNuevo === 'devueltaSinReparar') cambios['fechas.entrega'] = ahora;
+  if (ESTADOS_FINALES.includes(estadoNuevo)) cambios['fechas.entrega'] = ahora;
   if (estadoNuevo === 'entregada') {
     cambios.garantiaHasta = Timestamp.fromDate(calcularGarantiaHasta(ahora.toDate(), datos.taller.plazoGarantiaDias));
-    if (kmEgreso) cambios.kmEgreso = kmEgreso;
   }
-
-  const lote = writeBatch(db);
   lote.update(refDoc('ordenes', orden.id), cambios);
   lote.set(doc(refColeccion('ordenes', orden.id, 'eventos')), evento(orden.estado, estadoNuevo, ahora));
-  return lote.commit();
-}
-
-export function seguirOrden(id, avisar, fallo) {
-  return onSnapshot(refDoc('ordenes', id), (d) => avisar(d.exists() ? { id: d.id, ...d.data() } : null), fallo);
 }
 
 export function seguirHistorial(autoId, avisar, fallo) {
   const consulta = query(refColeccion('ordenes'), where('autoId', '==', autoId), orderBy('fechas.ingreso', 'desc'));
+  return onSnapshot(consulta, (foto) => avisar(foto.docs.map((d) => ({ id: d.id, ...d.data() }))), fallo);
+}
+
+/** Órdenes sin cobrar del todo, primero las que hace más que se entregaron. */
+export function seguirSinSaldar(avisar, fallo) {
+  const consulta = query(refColeccion('ordenes'), where('estadoCobro', 'in', ['pendiente', 'parcial']), orderBy('fechas.entrega'));
   return onSnapshot(consulta, (foto) => avisar(foto.docs.map((d) => ({ id: d.id, ...d.data() }))), fallo);
 }
 

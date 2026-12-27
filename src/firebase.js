@@ -1,5 +1,7 @@
 import { initializeApp } from 'firebase/app';
-import { browserLocalPersistence, connectAuthEmulator, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth';
+import {
+  browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator, indexedDBLocalPersistence, initializeAuth,
+} from 'firebase/auth';
 import {
   connectFirestoreEmulator, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
 } from 'firebase/firestore';
@@ -14,8 +16,12 @@ export let db;
 
 if (hayConfiguracion) {
   const app = initializeApp(esLocal ? { apiKey: 'demo', projectId: 'demo-taller-cfk' } : firebaseConfig);
-  // El popup de Google se carga recién al tocar el botón (sesion.js), no al abrir la app.
-  auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+  auth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    // En celulares se prepara al abrir la app: si se cargara recién al tocar "Entrar", el navegador
+    // podría bloquear la ventana de Google.
+    popupRedirectResolver: esLocal ? undefined : browserPopupRedirectResolver,
+  });
   db = initializeFirestore(app, {
     localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   });

@@ -1,5 +1,5 @@
 import {
-  browserPopupRedirectResolver, GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut,
+  GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut,
 } from 'firebase/auth';
 import { auth, esLocal } from './firebase.js';
 
@@ -13,7 +13,7 @@ export function entrar() {
   }
   const proveedor = new GoogleAuthProvider();
   proveedor.setCustomParameters({ prompt: 'select_account' });
-  return signInWithPopup(auth, proveedor, browserPopupRedirectResolver);
+  return signInWithPopup(auth, proveedor);
 }
 
 export const salir = () => signOut(auth);

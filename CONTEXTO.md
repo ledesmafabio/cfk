@@ -96,6 +96,12 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 - enReparacion → presupuestoEnviado (falla grave nueva: presupuesto adicional, nueva versión)
 - enReparacion → listaParaRetirar → entregada
 
+**Deshacer:** el último cambio de estado se puede deshacer, incluso con la orden cerrada, y se puede repetir hasta el estado con el que se abrió. No borra eventos: agrega uno con nota `deshecho`. Vuelve atrás también lo que hizo ese cambio:
+- a `ingresado`: se borran `fechas.ingreso` y `fechas.entregaEstimada`.
+- a `entregada` o `devueltaSinReparar`: se borran `fechas.entrega`, `garantiaHasta` y `kmEgreso`.
+- a `presupuestoEnviado`: ese presupuesto queda como `borrador` (el próximo envío es una versión nueva).
+- respuesta del cliente: el presupuesto vuelve a `enviado` y, si era un rechazo, sus ítems vuelven a la orden.
+
 ## 6. Reglas de negocio
 
 1. **Presupuesto:** se arma con los ítems, se congela en `detalle` al enviarlo y se manda por WhatsApp con un link `https://wa.me/<telefono>?text=<texto codificado>`. El mecánico marca `aceptado` o `rechazado` cuando el cliente contesta, con la fecha.
@@ -115,7 +121,9 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 7. **Cobro:** sin seña, recargo ni fechas. El cliente entrega dinero cuando puede, antes o después de terminar, incluso con el auto ya entregado. A partir de la entrega número `entregasAviso + 1` la app muestra un aviso, pero deja registrarla. Si un pago supera el saldo, pedir confirmación.
 8. **Garantía:** 30 días solo sobre el trabajo, desde `fechas.entrega`. Los repuestos no tienen garantía. Al buscar una patente se muestra si el último trabajo está en garantía.
 9. **Service:** al cargarlo, `kmProximoCambio` se propone como `km + intervaloAceiteKm` y el mecánico lo puede corregir. Al guardar, se copian `kmUltimo` y `proximoCambioKm` al auto. Al cargar el `kmIngreso` de una orden nueva, si es mayor o igual que `proximoCambioKm`, avisar que corresponde cambio de aceite.
-10. **Patente:** se normaliza siempre antes de buscar o guardar.
+10. **Patente:** se normaliza siempre antes de buscar o guardar. Se puede corregir: el auto pasa a un documento con la patente nueva y se actualizan `autoId` y `patente` en todas sus órdenes. Necesita conexión, y la patente nueva no puede estar cargada.
+11. **Datos de apertura:** se pueden corregir en cualquier estado. Si cambian los días estimados se recalcula `fechas.entregaEstimada`. El tipo no se cambia si ya hay un registro de service.
+12. **Último km del auto:** `kmUltimo` toma los km de cada orden (`kmIngreso`, `kmEgreso` y `service.km`, el mayor) si superan a los del auto. Solo baja cuando se corrige la misma orden de la que había salido. Si se cargan menos km que los del auto, la app avisa y deja guardar.
 
 ## 7. Reglas de seguridad de Firestore
 

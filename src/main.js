@@ -11,7 +11,7 @@ import { tablero } from './pantallas/tablero.js';
 import { buscar } from './pantallas/buscar.js';
 import { fichaAuto } from './pantallas/auto.js';
 import { formularioAuto, formularioCliente, formularioTaller } from './pantallas/formularios.js';
-import { fichaOrden, ordenNueva } from './pantallas/orden.js';
+import { fichaOrden, ordenEditar, ordenNueva } from './pantallas/orden.js';
 import { formularioItem } from './pantallas/item.js';
 import { formularioPago } from './pantallas/pago.js';
 import { formularioService } from './pantallas/service.js';
@@ -26,6 +26,7 @@ const RUTAS = {
   'auto-editar': formularioAuto,
   'cliente-editar': formularioCliente,
   'orden-nueva': ordenNueva,
+  'orden-editar': ordenEditar,
   orden: fichaOrden,
   item: formularioItem,
   pago: formularioPago,
@@ -46,6 +47,18 @@ function mostrar(...contenido) {
   app.replaceChildren(...contenido);
 }
 
+/** Si llegan datos mientras se está escribiendo, el campo nuevo sigue enfocado y con el cursor en su lugar. */
+function conservandoFoco(zona, redibujar) {
+  const campo = document.activeElement;
+  const { name, selectionStart, selectionEnd } = campo;
+  const escribiendo = name && zona.contains(campo) && campo.matches('input:not([type=radio], [type=checkbox]), textarea');
+  redibujar();
+  const nuevo = escribiendo && zona.querySelector(`[name="${name}"]`);
+  if (!nuevo) return;
+  nuevo.focus({ preventScroll: true });
+  nuevo.setSelectionRange?.(selectionStart, selectionEnd);
+}
+
 function dibujarPantalla() {
   if (!abierto) return;
   const [ruta, ...params] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -54,13 +67,14 @@ function dibujarPantalla() {
     return;
   }
   mostrar();
-  const aviso = document.querySelector('#aviso');
-  if (aviso.dataset.tipo === 'info') aviso.hidden = true;
+  document.querySelector('#aviso').hidden = true;
   const alSalir = (fn) => limpiar.push(fn);
   /** Zona que se vuelve a dibujar cuando cambian los datos. */
   const vivo = (dibujar) => {
     const zona = h('div', { class: 'pila' });
-    const refrescar = () => zona.replaceChildren(...[dibujar(refrescar)].flat(Infinity).filter(Boolean));
+    const refrescar = () => conservandoFoco(zona, () => {
+      zona.replaceChildren(...[dibujar(refrescar)].flat(Infinity).filter(Boolean));
+    });
     refrescar();
     alSalir(alCambiarDatos(refrescar));
     return zona;

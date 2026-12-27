@@ -1,4 +1,4 @@
-import { doc, writeBatch } from 'firebase/firestore';
+import { doc, getDocsFromServer, query, where, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { normalizarPatente } from '../logica/patente.js';
 import { datos, refColeccion, refDoc } from './taller.js';
@@ -26,6 +26,28 @@ export function guardarAuto(auto, clienteNuevo) {
   }
   lote.set(refDoc('autos', patente), { ...auto, patente, clienteId }, { merge: true });
   return { id: patente, guardado: lote.commit() };
+}
+
+/**
+ * Corrige la patente junto con los demás datos. Como la patente es el id del auto, se crea el documento
+ * nuevo, se borra el anterior y se cambian sus órdenes. Necesita conexión para encontrarlas todas.
+ */
+export async function cambiarPatente(patenteAnterior, auto, clienteNuevo) {
+  const patente = normalizarPatente(auto.patente);
+  const { id: _, ...anterior } = datos.autos.get(patenteAnterior);
+  const ordenes = await getDocsFromServer(query(refColeccion('ordenes'), where('autoId', '==', patenteAnterior)));
+  const lote = writeBatch(db);
+  let { clienteId } = auto;
+  if (clienteNuevo) {
+    const ref = doc(refColeccion('clientes'));
+    lote.set(ref, clienteNuevo);
+    clienteId = ref.id;
+  }
+  lote.set(refDoc('autos', patente), { ...anterior, ...auto, patente, clienteId });
+  lote.delete(refDoc('autos', patenteAnterior));
+  ordenes.forEach((o) => lote.update(o.ref, { autoId: patente, patente }));
+  await lote.commit();
+  return patente;
 }
 
 /** Busca por patente (aunque esté incompleta), nombre o teléfono del cliente, marca o modelo. */

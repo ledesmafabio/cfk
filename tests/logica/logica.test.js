@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { formatoPatente, mostrarPatente, normalizarPatente } from '../../src/logica/patente.js';
 import { leerCantidad, leerPesos, mostrarPesos, pesosEditables } from '../../src/logica/dinero.js';
 import { avisarPorEntregas, calcularEstadoCobro, calcularTotales, esDeuda } from '../../src/logica/totales.js';
-import { ESTADOS, ESTADOS_ACTIVOS, estadosSiguientes, puedePasar } from '../../src/logica/estados.js';
+import { cambioParaDeshacer, ESTADOS, ESTADOS_ACTIVOS, estadosSiguientes, puedePasar } from '../../src/logica/estados.js';
+import { kmUltimoDelAuto } from '../../src/logica/kilometros.js';
 import { calcularGarantiaHasta, estaEnGarantia } from '../../src/logica/garantia.js';
 import { correspondeCambioAceite, proponerProximoCambio } from '../../src/logica/service.js';
 import { coincide, congelar, hayTrabajoAcordado, itemsPendientes, ultimoPresupuesto } from '../../src/logica/presupuesto.js';
@@ -171,4 +172,38 @@ describe('deudas', () => {
     expect(mensajeRecordatorio({ clienteNombre: 'Ana', auto: 'Fiat Cronos', patente: 'AB123CD', saldo: 1250050 }))
       .toContain('del Fiat Cronos (AB 123 CD) queda un saldo de *$ 12.500,50*');
   });
+});
+
+describe('deshacer un estado', () => {
+  const e = (estadoAnterior, estadoNuevo, nota = '') => ({ estadoAnterior, estadoNuevo, nota });
+  const abierta = e(null, 'ingresado');
+  const diagnostico = e('ingresado', 'diagnosticado');
+  const envio = e('diagnosticado', 'presupuestoEnviado');
+  it('no deshace la apertura', () => {
+    expect(cambioParaDeshacer([])).toBeNull();
+    expect(cambioParaDeshacer([abierta])).toBeNull();
+  });
+  it('retrocede de a un paso y sigue bien después de rehacer', () => {
+    const uno = [abierta, diagnostico, envio];
+    expect(cambioParaDeshacer(uno)).toBe(envio);
+    const dos = [...uno, e('presupuestoEnviado', 'diagnosticado', 'deshecho')];
+    expect(cambioParaDeshacer(dos)).toBe(diagnostico);
+    expect(cambioParaDeshacer([...dos, e('diagnosticado', 'ingresado', 'deshecho')])).toBeNull();
+    expect(cambioParaDeshacer([...dos, envio])).toBe(envio);
+  });
+});
+
+describe('último km del auto', () => {
+  it.each([
+    ['sin km previo', undefined, null, { kmIngreso: 100 }, 100],
+    ['sube', 100, null, { kmIngreso: 200 }, 200],
+    ['no baja por otra orden', 100, null, { kmIngreso: 50 }, 100],
+    ['baja al corregir la misma orden', 850, { kmIngreso: 850 }, { kmIngreso: 85 }, 85],
+    ['no baja si el valor era de otra', 900, { kmIngreso: 850 }, { kmIngreso: 85 }, 900],
+    ['usa el km de entrega', 100, { kmIngreso: 100 }, { kmIngreso: 100, kmEgreso: 110 }, 110],
+    ['al deshacer la entrega vuelve al de ingreso', 110, { kmIngreso: 100, kmEgreso: 110 }, { kmIngreso: 100, kmEgreso: null }, 100],
+    ['respeta el registro de service', 120, { kmIngreso: 100, service: { km: 120 } }, { kmIngreso: 90, service: { km: 120 } }, 120],
+    ['orden sin km', 100, null, { kmIngreso: null }, 100],
+    ['nadie tiene km', undefined, null, {}, null],
+  ])('%s', (_, kmAuto, antes, despues, esperado) => expect(kmUltimoDelAuto(kmAuto, antes, despues)).toBe(esperado));
 });

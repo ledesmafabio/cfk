@@ -2,15 +2,16 @@ import { collection, doc, onSnapshot, Timestamp, updateDoc, writeBatch } from 'f
 import { db } from '../firebase.js';
 import { calcularEstadoCobro, calcularTotales } from '../logica/totales.js';
 import { congelar, itemsPendientes, totalDe, ultimoPresupuesto } from '../logica/presupuesto.js';
-import { anotarCambioEstado } from './ordenes.js';
+import { cambioParaDeshacer, DESHECHO, ESTADOS_FINALES } from '../logica/estados.js';
+import { anotarCambioEstado, anotarKm, evento } from './ordenes.js';
 import { refDoc } from './taller.js';
 
-const SUBCOLECCIONES = ['items', 'pagos', 'presupuestos', 'tickets'];
+const SUBCOLECCIONES = ['items', 'pagos', 'presupuestos', 'tickets', 'eventos'];
 const refOrden = (id) => refDoc('ordenes', id);
 
 /**
- * Sigue una orden con sus ítems, pagos, presupuestos y tickets. Avisa cuando está todo cargado, con
- * `{ orden, items, pagos, presupuestos, tickets }`, o con null si la orden no existe.
+ * Sigue una orden con sus ítems, pagos, presupuestos, tickets y eventos. Avisa cuando está todo cargado, con
+ * `{ orden, items, pagos, presupuestos, tickets, eventos }`, o con null si la orden no existe.
  */
 export function seguirDetalle(ordenId, avisar, fallo) {
   const partes = {};
@@ -45,6 +46,7 @@ const ORDENAR = {
   items: (items) => items.sort((a, b) => (
     ORDEN_TIPOS.indexOf(a.tipo) - ORDEN_TIPOS.indexOf(b.tipo) || a.descripcion.localeCompare(b.descripcion, 'es'))),
   pagos: (pagos) => pagos.sort((a, b) => a.numeroEntrega - b.numeroEntrega),
+  eventos: (eventos) => eventos.sort((a, b) => a.fecha.toMillis() - b.fecha.toMillis()),
   tickets: (tickets) => tickets.sort((a, b) => a.fecha.toMillis() - b.fecha.toMillis()),
 };
 
@@ -170,5 +172,38 @@ export function guardarService(orden, { fecha, ...service }) {
   const lote = writeBatch(db);
   lote.update(refOrden(orden.id), { service: { ...service, fecha: Timestamp.fromDate(fecha) } });
   lote.update(refDoc('autos', orden.autoId), { kmUltimo: service.km, proximoCambioKm: service.kmProximoCambio });
+  return lote.commit();
+}
+
+/** Vuelve atrás el último cambio de estado, con todo lo que ese cambio había hecho (CONTEXTO.md, sección 5). */
+export function deshacerCambio({ orden, items, pagos, presupuestos, eventos }) {
+  const { estadoAnterior, estadoNuevo } = cambioParaDeshacer(eventos);
+  const lote = writeBatch(db);
+  const cambios = { estado: estadoAnterior };
+
+  if (estadoNuevo === 'ingresado') {
+    cambios['fechas.ingreso'] = null;
+    cambios['fechas.entregaEstimada'] = null;
+  }
+  if (ESTADOS_FINALES.includes(estadoNuevo)) {
+    Object.assign(cambios, { 'fechas.entrega': null, garantiaHasta: null, kmEgreso: null });
+    anotarKm(lote, orden.autoId, orden, { ...orden, kmEgreso: null });
+  }
+
+  const presupuesto = ultimoPresupuesto(presupuestos);
+  const refPresupuesto = presupuesto && doc(refOrden(orden.id), 'presupuestos', presupuesto.id);
+  if (estadoNuevo === 'presupuestoEnviado' && presupuesto) lote.update(refPresupuesto, { estado: 'borrador' });
+  if (estadoAnterior === 'presupuestoEnviado' && presupuesto) {
+    lote.update(refPresupuesto, { estado: 'enviado', respondidoEn: null });
+    if (presupuesto.estado === 'rechazado') {
+      const vuelven = presupuesto.detalle.filter((d) => !items.some((i) => i.id === d.id))
+        .map((d) => ({ ...d, estadoRepuesto: null, ticketId: null, presupuestoId: presupuesto.id }));
+      vuelven.forEach(({ id, ...item }) => lote.set(doc(refOrden(orden.id), 'items', id), item));
+      Object.assign(cambios, camposDeCobro([...items, ...vuelven], pagos));
+    }
+  }
+
+  lote.update(refOrden(orden.id), cambios);
+  lote.set(doc(collection(refOrden(orden.id), 'eventos')), evento(estadoNuevo, estadoAnterior, Timestamp.now(), DESHECHO));
   return lote.commit();
 }

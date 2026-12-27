@@ -1,5 +1,5 @@
 import { datos, guardarTaller } from '../datos/taller.js';
-import { guardarAuto, guardarCliente } from '../datos/autos.js';
+import { cambiarPatente, guardarAuto, guardarCliente } from '../datos/autos.js';
 import { mostrarPatente, normalizarPatente } from '../logica/patente.js';
 import { normalizarTelefono } from '../logica/whatsapp.js';
 import { salir } from '../sesion.js';
@@ -65,17 +65,18 @@ export function formularioAuto({ ruta, params: [patenteUrl = ''] }) {
   selector && selector.addEventListener('change', mostrarClienteNuevo);
   mostrarClienteNuevo();
 
-  function guardar(e) {
+  async function guardar(e) {
     e.preventDefault();
     const f = e.target;
     const valor = (n) => f.elements[n].value.trim();
-    const patente = esNuevo ? normalizarPatente(valor('patente')) : auto.patente;
+    const patente = normalizarPatente(valor('patente'));
     if (!patente) return marcarError(f, 'patente', 'Falta la patente');
-    if (esNuevo && datos.autos.has(patente)) return marcarError(f, 'patente', 'Esta patente ya está cargada: buscala para abrir su ficha');
+    const cambia = !esNuevo && patente !== auto.patente;
+    if ((esNuevo || cambia) && datos.autos.has(patente)) return marcarError(f, 'patente', 'Esta patente ya está cargada: buscala para abrir su ficha');
     const nuevo = clienteNuevo.disabled ? null : leerCliente(f, 'cliente-');
     if (!clienteNuevo.disabled && !nuevo) return undefined;
 
-    const { id, guardado } = guardarAuto({
+    const cambios = {
       patente,
       marca: valor('marca'),
       modelo: valor('modelo'),
@@ -84,15 +85,35 @@ export function formularioAuto({ ruta, params: [patenteUrl = ''] }) {
       vin: valor('vin').toUpperCase(),
       kmUltimo: leerEntero(valor('kmUltimo')),
       clienteId: nuevo ? null : valor('clienteId'),
-    }, nuevo);
+    };
+    if (cambia) return corregirPatente(f, cambios, nuevo);
+    const { id, guardado } = guardarAuto(cambios, nuevo);
     vigilar(guardado);
     return ir(`auto/${id}`);
+  }
+
+  async function corregirPatente(f, cambios, nuevo) {
+    if (!navigator.onLine) return avisar('Para cambiar la patente hace falta conexión, porque también se cambia en sus órdenes.', 'error');
+    const boton = f.querySelector('button.principal');
+    boton.disabled = true;
+    try {
+      const id = await cambiarPatente(auto.id, cambios, nuevo);
+      location.replace(`#/auto/${id}`); // la ficha anterior ya no existe
+    } catch (error) {
+      console.error(error);
+      avisar(`No se pudo cambiar la patente (${error.code ?? error.message}).`, 'error');
+      boton.disabled = false;
+    }
+    return undefined;
   }
 
   return [
     encabezado(esNuevo ? 'Auto nuevo' : `Editar ${mostrarPatente(auto.patente)}`, volver),
     h('form', { onsubmit: guardar },
-      esNuevo && campo('patente', 'Patente', { value: mostrarPatente(auto.patente), required: true, autocapitalize: 'characters', class: 'mayusculas' }),
+      campo('patente', 'Patente', {
+        value: mostrarPatente(auto.patente), required: true, autocapitalize: 'characters', class: 'mayusculas',
+        ayuda: !esNuevo && 'Si la corregís, cambia también en todas sus órdenes.',
+      }),
       h('div', { class: 'dos' },
         campo('marca', 'Marca', { value: auto.marca, required: true, autocapitalize: 'words' }),
         campo('modelo', 'Modelo', { value: auto.modelo, required: true, autocapitalize: 'words' })),

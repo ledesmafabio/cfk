@@ -4,6 +4,7 @@ import {
 import { db } from '../firebase.js';
 import { ESTADOS_FINALES, puedePasar } from '../logica/estados.js';
 import { calcularGarantiaHasta } from '../logica/garantia.js';
+import { kmUltimoDelAuto } from '../logica/kilometros.js';
 import { datos, refColeccion, refDoc, refTaller } from './taller.js';
 
 /** Crea la orden con el número siguiente del taller. Necesita conexión para no repetir números. */
@@ -36,6 +37,7 @@ export function crearOrden({ auto, cliente, enTaller, estimacionDias, ...campos 
       garantiaHasta: null,
     });
     tx.set(doc(refColeccion('ordenes', ref.id, 'eventos')), evento(null, estado, ahora));
+    anotarKm(tx, auto.id, null, campos);
     return ref.id;
   });
 }
@@ -45,6 +47,25 @@ export function cambiarEstado(orden, estadoNuevo, datosExtra) {
   const lote = writeBatch(db);
   anotarCambioEstado(lote, orden, estadoNuevo, datosExtra);
   return lote.commit();
+}
+
+/** Corrige los datos con los que se abrió la orden. */
+export function corregirOrden(orden, campos) {
+  const lote = writeBatch(db);
+  lote.update(refDoc('ordenes', orden.id), {
+    ...campos,
+    'fechas.entregaEstimada': orden.fechas.ingreso ? sumarDias(orden.fechas.ingreso, campos.estimacionDias) : null,
+  });
+  anotarKm(lote, orden.autoId, orden, { ...orden, ...campos });
+  return lote.commit();
+}
+
+/** Suma a un lote o transacción el último km del auto, si la orden lo cambia. */
+export function anotarKm(escritura, autoId, ordenAntes, ordenDespues) {
+  const auto = datos.autos.get(autoId);
+  if (!auto) return;
+  const kmUltimo = kmUltimoDelAuto(auto.kmUltimo, ordenAntes, ordenDespues);
+  if (kmUltimo !== (auto.kmUltimo ?? null)) escritura.update(refDoc('autos', autoId), { kmUltimo });
 }
 
 /** Suma a un lote el cambio de estado, con sus fechas, y el registro en `eventos`. */
@@ -64,6 +85,7 @@ export function anotarCambioEstado(lote, orden, estadoNuevo, datosExtra = {}) {
   }
   lote.update(refDoc('ordenes', orden.id), cambios);
   lote.set(doc(refColeccion('ordenes', orden.id, 'eventos')), evento(orden.estado, estadoNuevo, ahora));
+  if (datosExtra.kmEgreso) anotarKm(lote, orden.autoId, orden, { ...orden, ...datosExtra });
 }
 
 // Se ordena acá y no en la consulta: son pocas órdenes y así Firestore no necesita índices compuestos.
@@ -83,7 +105,7 @@ export function seguirSinSaldar(avisar, fallo) {
   return onSnapshot(consulta, (foto) => avisar(lista(foto).sort((a, b) => milis(a.fechas.entrega) - milis(b.fechas.entrega))), fallo);
 }
 
-const evento = (estadoAnterior, estadoNuevo, fecha) => ({ estadoAnterior, estadoNuevo, fecha, nota: '' });
+export const evento = (estadoAnterior, estadoNuevo, fecha, nota = '') => ({ estadoAnterior, estadoNuevo, fecha, nota });
 
 function sumarDias(marca, dias) {
   return dias ? Timestamp.fromMillis(marca.toMillis() + dias * 86_400_000) : null;

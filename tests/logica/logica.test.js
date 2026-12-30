@@ -9,8 +9,8 @@ import { correspondeCambioAceite, proponerProximoCambio } from '../../src/logica
 import { coincide, congelar, hayTrabajoAcordado, itemsPendientes, ultimoPresupuesto } from '../../src/logica/presupuesto.js';
 import { enlaceWhatsApp, mensajePresupuesto, mensajeRecordatorio, normalizarTelefono } from '../../src/logica/whatsapp.js';
 import { describirError } from '../../src/logica/errores.js';
-import { aTextoPlano, leerCopia } from '../../src/logica/respaldo.js';
-import { contarNuevos, planearRestauracion } from '../../src/logica/restaurar.js';
+import { aTextoPlano, leerCopia, sobranCopias, tocaCopia } from '../../src/logica/respaldo.js';
+import { contarNuevos, contarTodo, planearRestauracion } from '../../src/logica/restaurar.js';
 
 describe('auditoría', () => {
   it('de los errores de Firebase guarda solo el código, porque el mensaje puede traer la patente', () => {
@@ -25,6 +25,19 @@ describe('auditoría', () => {
 });
 
 describe('copia de seguridad', () => {
+  const DIA = 86_400_000;
+  it.each([
+    ['nunca', undefined, false], ['semanal', undefined, true], [undefined, undefined, true], ['diaria', DIA, true],
+    ['diaria', DIA - 3_600_000, true], ['diaria', DIA / 2, false], ['semanal', 6 * DIA, false], ['semanal', 7 * DIA, true],
+    ['mensual', 29 * DIA, false], ['mensual', 30 * DIA, true],
+  ])('frecuencia %s, hace %s ms: %s', (frecuencia, hace, toca) => {
+    expect(tocaCopia(frecuencia, hace && 100 * DIA - hace, 100 * DIA)).toBe(toca);
+  });
+  it('quedan las últimas 10 de cada tipo, y las viejas que tienen más órdenes que la última', () => {
+    const copias = (tipo, cuantas, ordenes) => Array.from({ length: cuantas }, (_, i) => ({ id: `${tipo}${i}`, tipo, ordenes: ordenes(i) }));
+    expect(sobranCopias([...copias('automatica', 12, () => 5), ...copias('previa', 3, () => 1)])).toEqual(['automatica10', 'automatica11']);
+    expect(sobranCopias(copias('automatica', 12, (i) => (i === 11 ? 8 : 5)))).toEqual(['automatica10']);
+  });
   it('pasa las fechas a texto en cualquier nivel', () => {
     const fecha = new Date('2026-12-30T12:00:00Z');
     expect(aTextoPlano({ a: [{ f: { toDate: () => fecha } }], b: fecha, c: null, d: 5 })).toEqual({
@@ -248,11 +261,11 @@ describe('restaurar una copia', () => {
   /** Aplica el plan, como hace la app, y devuelve ruta → datos. */
   const aplicar = (copia, actual, modo) => {
     const plan = planearRestauracion(copia, actual, modo);
-    return { plan, escrito: Object.fromEntries(plan.escribir.map((e) => [e.ruta.join('/'), e.datos])), borrado: plan.borrar.map((r) => r.join('/')) };
+    return { plan, escrito: Object.fromEntries(plan.escribir.map((e) => [e.ruta.join('/'), e.datos])), borrado: plan.eliminar.map((r) => r.join('/')) };
   };
 
-  it('sin cambios no escribe ni borra nada', () => {
-    for (const modo of ['limpia', 'aditiva']) expect(aplicar(base(), base(), modo).plan).toMatchObject({ escribir: [], borrar: [] });
+  it('sin cambios no escribe ni elimina nada', () => {
+    for (const modo of ['limpia', 'aditiva']) expect(aplicar(base(), base(), modo).plan).toMatchObject({ escribir: [], eliminar: [] });
   });
   it('en un taller vacío escribe todo', () => {
     const { escrito, borrado } = aplicar(base(), base({ clientes: [], autos: [], ordenes: [], taller: {} }), 'aditiva');
@@ -267,7 +280,7 @@ describe('restaurar una copia', () => {
     clientes: [{ id: 'c1', nombre: 'Mal' }, { id: 'c2', nombre: 'Nuevo' }],
     ordenes: [orden('o1', 1, { descripcionCliente: 'mal', items: [item('i1', 500)] }), orden('o2', 2, { kmIngreso: 2000 })],
   });
-  it('limpia: vuelve los valores y borra lo nuevo, con las partes antes que la orden', () => {
+  it('limpia: vuelve los valores y elimina lo nuevo, con las partes antes que la orden', () => {
     const { plan, escrito, borrado } = aplicar(base(), despues(), 'limpia');
     expect(escrito['clientes/c1'].nombre).toBe('Ana');
     expect(escrito['ordenes/o1'].descripcionCliente).toBe('original');
@@ -294,6 +307,25 @@ describe('restaurar una copia', () => {
     const { escrito } = aplicar(copia, actual, 'aditiva');
     expect([escrito['ordenes/o1/pagos/p1'].numeroEntrega, escrito['ordenes/o1/pagos/p9'].numeroEntrega]).toEqual([1, 2]);
     expect(escrito['ordenes/o1']).toMatchObject({ estadoCobro: 'parcial', totales: { pagado: 400, saldo: 600 } });
+  });
+  it('lo que ya estaba eliminado no se cuenta, no suma y no se vuelve a marcar', () => {
+    const actual = despues();
+    actual.clientes[1].eliminado = D(12);
+    actual.ordenes[0].items.push({ ...item('i2', 900), eliminado: D(12) });
+    expect(aplicar(base(), actual, 'limpia').borrado).not.toContain('clientes/c2');
+    expect(aplicar(base(), actual, 'aditiva').escrito['ordenes/o1'].totales.total).toBe(500);
+    expect(contarNuevos(base(), actual).clientes).toBe(0);
+    expect(contarTodo(actual)).toEqual({ clientes: 1, autos: 1, ordenes: 2 });
+  });
+  it('recupera documentos que faltan o están dañados en la base', () => {
+    const danada = { id: 'o1', estado: 5, items: [], pagos: [{ id: 'p9' }], presupuestos: [], tickets: [], eventos: [] };
+    for (const modo of ['limpia', 'aditiva']) {
+      const { plan, escrito } = aplicar(base({ ordenes: [orden('o1', 1, { pagos: [pago('p1', 5, 1, 2)] })] }), base({ autos: [], ordenes: [danada], taller: {} }), modo);
+      expect(escrito['ordenes/o1']).toMatchObject({ numero: 1, estado: 'ingresado' });
+      expect(escrito).toHaveProperty('autos/AAA111');
+      expect(escrito).toHaveProperty('ordenes/o1/eventos/e-o1');
+      expect(plan.taller.contadorOrdenes).toBe(1);
+    }
   });
   it('cuenta lo que se cargó después', () => {
     expect(contarNuevos(base(), despues())).toEqual({ clientes: 1, autos: 0, ordenes: 1 });

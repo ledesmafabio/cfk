@@ -5,7 +5,7 @@ import { congelar, itemsPendientes, totalDe, ultimoPresupuesto } from '../logica
 import { cambioParaDeshacer, DESHECHO, ESTADOS, ESTADOS_FINALES } from '../logica/estados.js';
 import { anotar, anotarError } from './auditoria.js';
 import { anotarCambioEstado, anotarKm, evento } from './ordenes.js';
-import { refDoc } from './taller.js';
+import { eliminado, refDoc, vigentes } from './taller.js';
 
 const SUBCOLECCIONES = ['items', 'pagos', 'presupuestos', 'tickets', 'eventos'];
 const refOrden = (id) => refDoc('ordenes', id);
@@ -34,9 +34,9 @@ export function seguirDetalle(ordenId, avisar, fallo) {
   };
   const opciones = { includeMetadataChanges: true };
   const cortes = [
-    onSnapshot(refOrden(ordenId), opciones, (d) => recibir('orden', d.exists() ? { id: d.id, ...d.data() } : null, d), fallo),
+    onSnapshot(refOrden(ordenId), opciones, (d) => recibir('orden', d.exists() && !d.data().eliminado ? { id: d.id, ...d.data() } : null, d), fallo),
     ...SUBCOLECCIONES.map((nombre) => onSnapshot(collection(refOrden(ordenId), nombre), opciones, (foto) => (
-      recibir(nombre, foto.docs.map((d) => ({ id: d.id, ...d.data() })), foto)), fallo)),
+      recibir(nombre, vigentes(foto), foto)), fallo)),
   ];
   return () => cortes.forEach((c) => c());
 }
@@ -76,7 +76,7 @@ export function guardarItem({ orden, items, pagos }, { id, ...item }) {
 
 export function borrarItem({ orden, items, pagos }, id) {
   const lote = writeBatch(db);
-  lote.delete(doc(refOrden(orden.id), 'items', id));
+  lote.update(doc(refOrden(orden.id), 'items', id), eliminado());
   lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => i.id !== id), pagos));
   anotar('Borró un ítem', { orden });
   return lote.commit();
@@ -98,7 +98,7 @@ export function guardarPago({ orden, items, pagos }, { monto, medio, fecha, nota
 /** Solo se borra el último pago: así la numeración y el saldo de los anteriores siguen siendo ciertos. */
 export function borrarUltimoPago({ orden, items, pagos }) {
   const lote = writeBatch(db);
-  lote.delete(doc(refOrden(orden.id), 'pagos', pagos.at(-1).id));
+  lote.update(doc(refOrden(orden.id), 'pagos', pagos.at(-1).id), eliminado());
   lote.update(refOrden(orden.id), camposDeCobro(items, pagos.slice(0, -1)));
   anotar('Borró el último pago', { orden });
   return lote.commit();
@@ -146,7 +146,7 @@ export function responderPresupuesto({ orden, items, pagos }, presupuesto, { ace
   });
   if (!aceptado) {
     const salen = items.filter((i) => i.presupuestoId === presupuesto.id && i.tipo !== 'revision');
-    salen.forEach((i) => lote.delete(doc(refOrden(orden.id), 'items', i.id)));
+    salen.forEach((i) => lote.update(doc(refOrden(orden.id), 'items', i.id), eliminado()));
     lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => !salen.includes(i)), pagos));
   }
   anotarCambioEstado(lote, orden, estadoNuevo);
@@ -170,7 +170,7 @@ export function guardarTicket({ orden, items }, { id, fecha, ...ticket }, itemId
 
 export function borrarTicket({ orden, items }, id) {
   const lote = writeBatch(db);
-  lote.delete(doc(refOrden(orden.id), 'tickets', id));
+  lote.update(doc(refOrden(orden.id), 'tickets', id), eliminado());
   items.filter((i) => i.ticketId === id).forEach((i) => lote.update(doc(refOrden(orden.id), 'items', i.id), { ticketId: null }));
   anotar('Borró un ticket', { orden });
   return lote.commit();

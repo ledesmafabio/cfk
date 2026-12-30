@@ -4,6 +4,7 @@ import './estilos.css';
 import { hayConfiguracion } from './firebase.js';
 import { abrirTaller, alCambiarDatos, cerrarTaller } from './datos/taller.js';
 import { anotar, anotarError } from './datos/auditoria.js';
+import { vigilarCopias } from './datos/copias.js';
 import { alCambiarSesion, soltarPestania } from './sesion.js';
 import { h, ir } from './ui/dom.js';
 import { vacio } from './ui/piezas.js';
@@ -133,6 +134,7 @@ if (hayConfiguracion) {
   addEventListener('unhandledrejection', (e) => anotarError('Error en la app', e.reason));
   addEventListener('hashchange', dibujarPantalla);
   alCambiarSesion(alEntrar);
+  vigilarCopias();
 } else {
   mostrar(faltaConfigurar());
 }

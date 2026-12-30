@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDocs, limit, onSnapshot, query, setDoc, updateDoc, where,
+  collection, doc, getDocs, limit, onSnapshot, query, setDoc, Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { ESTADOS_ACTIVOS } from '../logica/estados.js';
@@ -24,6 +24,10 @@ export const refTaller = () => doc(db, 'talleres', datos.id);
 export const refColeccion = (...ruta) => collection(db, 'talleres', datos.id, ...ruta);
 export const refDoc = (...ruta) => doc(db, 'talleres', datos.id, ...ruta);
 
+/** Los documentos de una consulta, sin los eliminados: nada se borra de la base, solo se marca. */
+export const vigentes = (foto) => foto.docs.map((d) => ({ id: d.id, ...d.data() })).filter((d) => !d.eliminado);
+export const eliminado = () => ({ eliminado: Timestamp.now() });
+
 /** Abre el taller de la cuenta (lo crea la primera vez) y espera la primera carga de datos. */
 export async function abrirTaller(usuario) {
   cerrarTaller();
@@ -41,11 +45,12 @@ export async function abrirTaller(usuario) {
       intervaloAceiteKm: 10000,
       entregasAviso: 4,
       contadorOrdenes: 0,
+      frecuenciaCopia: 'semanal',
     });
   }
   datos.id = encontrados.docs[0]?.id ?? usuario.uid;
 
-  const porId = (foto) => new Map(foto.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+  const porId = (foto) => new Map(vigentes(foto).map((d) => [d.id, d]));
   await Promise.all([
     seguir(refTaller(), (foto) => { datos.taller = foto.data(); }),
     seguir(refColeccion('clientes'), (foto) => { datos.clientes = porId(foto); }),

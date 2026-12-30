@@ -2,13 +2,14 @@ import { kmDeOrden } from './kilometros.js';
 import { DE_LA_ORDEN } from './respaldo.js';
 import { calcularEstadoCobro, calcularTotales } from './totales.js';
 
-const DEL_TALLER = ['nombre', 'telefono', 'direccion', 'plazoGarantiaDias', 'intervaloAceiteKm', 'entregasAviso'];
+const DEL_TALLER = ['nombre', 'telefono', 'direccion', 'plazoGarantiaDias', 'intervaloAceiteKm', 'entregasAviso', 'frecuenciaCopia'];
 
 const porId = (lista) => new Map(lista.map((d) => [d.id, d]));
 const ordenar = (v) => {
   if (Array.isArray(v)) return v.map(ordenar);
   return v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordenar(v[k])])) : v;
 };
+const vivos = (lista) => lista.filter((d) => !d.eliminado);
 const iguales = (a, b) => JSON.stringify(ordenar(a)) === JSON.stringify(ordenar(b));
 
 /** Separa el documento de la orden de sus subcolecciones. */
@@ -22,7 +23,7 @@ function separar(orden) {
 function avanzo(deLaCopia, deAhora) {
   return ['eventos', 'presupuestos'].some((nombre) => {
     const viejos = porId(deLaCopia[nombre]);
-    return deAhora[nombre].some((d) => !viejos.has(d.id));
+    return vivos(deAhora[nombre]).some((d) => !viejos.has(d.id));
   });
 }
 
@@ -33,11 +34,11 @@ function juntarOrden(deLaCopia, deAhora) {
     const viejos = porId(deLaCopia[nombre]);
     junta[nombre] = [...deLaCopia[nombre], ...deAhora[nombre].filter((d) => !viejos.has(d.id))];
   }
-  junta.totales = calcularTotales(junta.items, junta.pagos);
+  junta.totales = calcularTotales(vivos(junta.items), vivos(junta.pagos));
   junta.estadoCobro = calcularEstadoCobro(junta.totales);
   // Si se había borrado un pago y se cargó otro, los dos tienen el mismo número.
-  junta.pagos = junta.pagos.sort((a, b) => a.numeroEntrega - b.numeroEntrega || a.fecha.localeCompare(b.fecha))
-    .map((p, i) => ({ ...p, numeroEntrega: i + 1 }));
+  const enOrden = vivos(junta.pagos).sort((a, b) => a.numeroEntrega - b.numeroEntrega || String(a.fecha).localeCompare(String(b.fecha)));
+  junta.pagos = [...junta.pagos.filter((p) => p.eliminado), ...enOrden.map((p, i) => ({ ...p, numeroEntrega: i + 1 }))];
   return junta;
 }
 
@@ -55,7 +56,7 @@ function resultado(copia, actual, modo) {
   if (modo === 'limpia') return copia;
   const [clientes, autos, ordenes] = ['clientes', 'autos', 'ordenes'].map((n) => porId(actual[n]));
   const enCopia = porId(copia.ordenes);
-  const conservadas = actual.ordenes.filter((o) => !enCopia.has(o.id) || avanzo(enCopia.get(o.id), o));
+  const conservadas = vivos(actual.ordenes).filter((o) => !enCopia.has(o.id) || avanzo(enCopia.get(o.id), o));
   const intactas = new Set(conservadas.map((o) => o.id));
   copia.clientes.forEach((c) => clientes.set(c.id, c));
   copia.autos.forEach((a) => autos.set(a.id, juntarAuto(a, autos.get(a.id), conservadas)));
@@ -79,7 +80,7 @@ function aplanar({ clientes, autos, ordenes }) {
 }
 
 /**
- * Qué hay que escribir y borrar para restaurar. Las fechas van como texto, igual que en el archivo.
+ * Qué hay que escribir y marcar como eliminado para restaurar. Las fechas van como texto, igual que en el archivo.
  * - limpia: el taller queda igual que en la copia.
  * - aditiva: lo de la copia vuelve a sus valores y se conserva lo que se cargó después. Una orden que cambió de
  *   estado o de presupuesto después de la copia queda como está: mezclarla la dejaría incoherente.
@@ -89,7 +90,7 @@ export function planearRestauracion(copia, actual, modo) {
   const antes = aplanar(actual);
   const despues = aplanar(final);
   // El número de orden nunca vuelve atrás: esos números ya se usaron con clientes.
-  const numeros = [...copia.ordenes, ...actual.ordenes].map((o) => o.numero);
+  const numeros = [...copia.ordenes, ...actual.ordenes].map((o) => o.numero).filter(Number.isInteger);
   const contadorOrdenes = Math.max(copia.taller.contadorOrdenes ?? 0, actual.taller.contadorOrdenes ?? 0, 0, ...numeros);
   const taller = { contadorOrdenes };
   DEL_TALLER.forEach((campo) => { if (copia.taller[campo] !== undefined) taller[campo] = copia.taller[campo]; });
@@ -97,7 +98,7 @@ export function planearRestauracion(copia, actual, modo) {
     taller,
     escribir: [...despues].filter(([ruta, d]) => !antes.has(ruta) || !iguales(d, antes.get(ruta)))
       .map(([ruta, datos]) => ({ ruta: ruta.split('/'), datos })),
-    borrar: [...antes.keys()].filter((ruta) => !despues.has(ruta)).map((ruta) => ruta.split('/')),
+    eliminar: [...antes].filter(([ruta, d]) => !despues.has(ruta) && !d.eliminado).map(([ruta]) => ruta.split('/')),
   };
 }
 
@@ -105,7 +106,10 @@ export function planearRestauracion(copia, actual, modo) {
 export function contarNuevos(copia, actual) {
   const contar = (nombre) => {
     const viejos = porId(copia[nombre]);
-    return actual[nombre].filter((d) => !viejos.has(d.id)).length;
+    return vivos(actual[nombre]).filter((d) => !viejos.has(d.id)).length;
   };
   return { clientes: contar('clientes'), autos: contar('autos'), ordenes: contar('ordenes') };
 }
+
+export const contarTodo = (copia) => (
+  { clientes: vivos(copia.clientes).length, autos: vivos(copia.autos).length, ordenes: vivos(copia.ordenes).length });

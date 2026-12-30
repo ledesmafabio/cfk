@@ -1,6 +1,7 @@
 import { datos, guardarTaller } from '../datos/taller.js';
 import { cambiarPatente, guardarAuto, guardarCliente } from '../datos/autos.js';
 import { mostrarPatente, normalizarPatente } from '../logica/patente.js';
+import { FRECUENCIAS } from '../logica/respaldo.js';
 import { normalizarTelefono } from '../logica/whatsapp.js';
 import { anotarError, esAdministrador } from '../datos/auditoria.js';
 import { armarRespaldo } from '../datos/respaldo.js';
@@ -159,12 +160,26 @@ export function formularioTaller() {
       campo('entregasAviso', 'Avisar después de esta cantidad de pagos', { value: taller.entregasAviso, ...camposNumero, maxlength: 4 }),
       h('button', { class: 'boton principal' }, 'Guardar')),
     h('section', { class: 'panel' }, h('h2', {}, 'Copia de seguridad'),
-      h('p', {}, 'Baja un archivo con todo lo cargado. Tiene datos de tus clientes: guardalo en un lugar seguro.'),
+      copiaAutomatica(),
+      h('p', {}, 'También podés bajar un archivo con todo lo cargado. Tiene datos de tus clientes: guardalo en un lugar seguro.'),
       botonRespaldo(),
       h('a', { class: 'boton', href: '#/restaurar' }, 'Restaurar una copia')),
     paraAdministrador,
     botonSalir(),
   ];
+}
+
+function copiaAutomatica() {
+  const { frecuenciaCopia = 'semanal' } = datos.taller;
+  const frecuencia = campo('frecuenciaCopia', 'Copia automática', {
+    opciones: FRECUENCIAS, value: frecuenciaCopia,
+    ayuda: 'Se guarda en este dispositivo cuando usás la app con internet. Quedan las últimas 10, también si cerrás sesión.',
+  });
+  frecuencia.addEventListener('change', (e) => {
+    vigilar(guardarTaller({ frecuenciaCopia: e.target.value }));
+    avisar('Frecuencia guardada');
+  });
+  return frecuencia;
 }
 
 function botonRespaldo() {

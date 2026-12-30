@@ -47,6 +47,7 @@ a { color: inherit; }
 /* Ítems de la orden */
 .items { display: grid; }
 .item { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; min-height: 56px; align-content: center; padding: 8px 0; border-bottom: 1px solid var(--panel-alto); text-decoration: none; }
+.copia { width: 100%; border-width: 0 0 1px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .item > * { min-width: 0; overflow-wrap: anywhere; }
 .item .tenue, .item .nota { grid-column: 1 / -1; }
 .importe { font-variant-numeric: tabular-nums; white-space: nowrap; }

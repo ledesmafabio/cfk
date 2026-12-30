@@ -2,11 +2,14 @@ export const DE_LA_ORDEN = ['items', 'pagos', 'presupuestos', 'tickets', 'evento
 
 /** Campos que son fechas, por colección. */
 export const FECHAS = {
-  ordenes: ['fechas.consulta', 'fechas.ingreso', 'fechas.entregaEstimada', 'fechas.entrega', 'garantiaHasta', 'service.fecha'],
-  pagos: ['fecha'],
-  tickets: ['fecha'],
-  presupuestos: ['enviadoEn', 'respondidoEn'],
-  eventos: ['fecha'],
+  clientes: ['eliminado'],
+  autos: ['eliminado'],
+  items: ['eliminado'],
+  ordenes: ['eliminado', 'fechas.consulta', 'fechas.ingreso', 'fechas.entregaEstimada', 'fechas.entrega', 'garantiaHasta', 'service.fecha'],
+  pagos: ['eliminado', 'fecha'],
+  tickets: ['eliminado', 'fecha'],
+  presupuestos: ['eliminado', 'enviadoEn', 'respondidoEn'],
+  eventos: ['eliminado', 'fecha'],
 };
 
 /** Cambia las fechas (Date y Timestamp de Firestore) por texto ISO, en cualquier nivel. */
@@ -39,7 +42,31 @@ export function leerCopia(texto) {
     return null;
   }
   const sana = esObjeto(copia) && copia.formato === 1 && esFecha(copia.creado) && esObjeto(copia.taller)
-    && esLista(copia.clientes) && esLista(copia.autos) && esLista(copia.ordenes, 'ordenes')
+    && esLista(copia.clientes, 'clientes') && esLista(copia.autos, 'autos') && esLista(copia.ordenes, 'ordenes')
     && copia.ordenes.every((o) => Number.isInteger(o.numero) && DE_LA_ORDEN.every((nombre) => esLista(o[nombre], nombre)));
   return sana ? copia : null;
+}
+
+export const FRECUENCIAS = { nunca: 'Nunca', diaria: 'Cada día', semanal: 'Cada semana', mensual: 'Cada mes' };
+const DIAS = { diaria: 1, semanal: 7, mensual: 30 };
+const HORA = 3_600_000;
+
+/** ¿Ya corresponde otra copia automática? Con dos horas de margen, para que la diaria no se corra cada día. */
+export function tocaCopia(frecuencia = 'semanal', ultima, ahora) {
+  const dias = DIAS[frecuencia];
+  return Boolean(dias) && (!ultima || ahora - ultima >= dias * 24 * HORA - 2 * HORA);
+}
+
+const SE_GUARDAN = 10;
+
+/**
+ * Ids de las copias que ya se pueden sacar: de cada tipo quedan las últimas 10. Si la última tiene menos órdenes
+ * que una vieja, la vieja no se saca: puede que a la base le falten datos y esa sea la única copia sana.
+ * `copias` va de la más nueva a la más vieja.
+ */
+export function sobranCopias(copias) {
+  return ['automatica', 'previa'].flatMap((tipo) => {
+    const suyas = copias.filter((c) => c.tipo === tipo);
+    return suyas.slice(SE_GUARDAN).filter((c) => c.ordenes <= suyas[0].ordenes).map((c) => c.id);
+  });
 }

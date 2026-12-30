@@ -5,7 +5,7 @@ import { db, todoSubido } from '../firebase.js';
 import { aTextoPlano, DE_LA_ORDEN, FECHAS } from '../logica/respaldo.js';
 import { planearRestauracion } from '../logica/restaurar.js';
 import { anotar } from './auditoria.js';
-import { datos, refColeccion, refDoc, refTaller } from './taller.js';
+import { datos, eliminado, refColeccion, refDoc, refTaller } from './taller.js';
 
 const A_LA_VEZ = 10;
 const POR_LOTE = 50;
@@ -62,24 +62,25 @@ async function guardarPasos(pasos) {
 }
 
 /**
- * Deja el taller según la copia. No se puede hacer en una sola operación, así que primero se escribe todo y
- * recién al final se borra: si se corta la conexión no se pierde nada, y se completa restaurando de nuevo.
+ * Deja el taller según la copia. No se puede hacer en una sola operación: si se corta la conexión no se pierde
+ * nada, porque lo que sobra solo se marca como eliminado, y se completa restaurando de nuevo.
  * `actual` es lo que había al empezar, de leerTodo().
  */
 export async function restaurar(copia, actual, modo, avance) {
   const plan = planearRestauracion(copia, actual, modo);
   anotar(`Empezó una restauración ${modo}`);
-  // Las reglas permiten borrar y corregir el historial solo mientras este permiso está puesto, y vence en una hora.
-  await updateDoc(refTaller(), { restaurando: serverTimestamp() });
+  // Las reglas permiten eliminar y corregir el historial solo mientras este permiso está puesto, y vence en una hora.
+  // Los datos del taller van en el mismo paso, por si están dañados: sin arreglarlos, las reglas no dejan guardar nada.
+  await updateDoc(refTaller(), { ...plan.taller, restaurando: serverTimestamp() });
 
   const pasos = [
     ...plan.escribir.map(({ ruta, datos: d }) => (lote) => lote.set(refDoc(...ruta), conFechas(ruta.at(-2), d))),
-    ...plan.borrar.map((ruta) => (lote) => lote.delete(refDoc(...ruta))),
+    ...plan.eliminar.map((ruta) => (lote) => lote.update(refDoc(...ruta), eliminado())),
   ];
   for (let i = 0; i < pasos.length; i += POR_LOTE) {
     avance(i, pasos.length);
     await guardarPasos(pasos.slice(i, i + POR_LOTE));
   }
-  await updateDoc(refTaller(), { ...plan.taller, restaurando: null });
+  await updateDoc(refTaller(), { restaurando: null });
   anotar(`Terminó una restauración ${modo}`);
 }

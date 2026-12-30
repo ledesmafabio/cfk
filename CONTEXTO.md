@@ -37,6 +37,7 @@ Todo cuelga de `talleres/{t}`, salvo `autorizados` y `auditoria`. Montos en **ce
 | plazoGarantiaDias | number | 30 |
 | intervaloAceiteKm | number | 10000 |
 | entregasAviso | number | 4 (solo avisa, no limita) |
+| restaurando | Timestamp o null | solo mientras se restaura una copia |
 | contadorOrdenes | number | para el número correlativo de orden, se incrementa en transacción |
 
 ### `autorizados/{uid}`
@@ -129,7 +130,10 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 11. **Datos de apertura:** se pueden corregir en cualquier estado. Si cambian los días estimados se recalcula `fechas.entregaEstimada`. El tipo no se cambia si ya hay un registro de service.
 12. **Último km del auto:** `kmUltimo` toma los km de cada orden (`kmIngreso`, `kmEgreso` y `service.km`, el mayor) si superan a los del auto. Solo baja cuando se corrige la misma orden de la que había salido. Si se cargan menos km que los del auto, la app avisa y deja guardar.
 13. **Cerrar sesión:** borra del dispositivo los datos del taller. Si hay cambios sin subir, la app avisa y no sale.
-14. **Copia de seguridad:** un archivo JSON con todo lo del taller, que se baja desde Ajustes. Restaurarla se hace a mano.
+14. **Copia de seguridad:** un archivo JSON con todo lo del taller, que se baja desde Ajustes. Se restaura desde ahí mismo, con conexión, de dos maneras:
+    - **Limpia:** el taller queda igual que en la copia y se borra lo posterior. Antes se guarda una copia de lo que hay.
+    - **Aditiva:** lo de la copia vuelve a sus valores y se conserva lo que se cargó después, con los totales rehechos. Una orden que cambió de estado o de presupuesto después de la copia queda como está.
+    - `contadorOrdenes` nunca vuelve atrás. Una copia de otra cuenta solo se puede restaurar limpia.
 
 ## 7. Reglas de seguridad de Firestore
 
@@ -139,7 +143,7 @@ Las reglas completas están en `firestore.rules`. En resumen:
 
 - **Acceso:** cada cuenta autorizada lee y escribe solo su taller.
 - **Validación:** se controla el tipo y el tamaño de lo que se guarda. Una colección que no figure en las reglas no se puede usar.
-- **Lo que no se borra:** órdenes, clientes, presupuestos y eventos. Los pagos no se corrigen: se borra el último y se carga de nuevo.
+- **Lo que no se borra:** órdenes, clientes, presupuestos y eventos. Los pagos no se corrigen: se borra el último y se carga de nuevo. La excepción es una restauración: mientras `restaurando` tiene la hora de inicio, y como mucho una hora, se permite.
 - **`autorizados`:** cada cuenta ve solo su documento. La lista completa la ve el administrador (`admin: true`) y se cambia solo desde la consola.
 - **`auditoria`:** cada cuenta agrega registros propios. Solo los lee el administrador, y nadie los cambia ni los borra desde la app.
 

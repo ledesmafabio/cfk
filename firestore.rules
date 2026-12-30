@@ -16,6 +16,12 @@ service cloud.firestore {
         get(/databases/$(db)/documents/talleres/$(t)).data.duenioUid == request.auth.uid;
     }
 
+    // La app pone `restaurando` con la hora del servidor al empezar a restaurar una copia y lo saca al terminar.
+    // Mientras está, y como mucho una hora, se puede borrar y corregir lo que normalmente queda fijo.
+    function restaurando(t) {
+      return request.time < get(/databases/$(db)/documents/talleres/$(t)).data.get('restaurando', timestamp.value(0)) + duration.value(1, 'h');
+    }
+
     // Validación de lo que se guarda. Los límites son amplios: frenan datos rotos, no el trabajo del taller.
     function nuevo() { return request.resource.data; }
     function soloCambia(campos) {
@@ -63,6 +69,7 @@ service cloud.firestore {
       }
       allow create: if estaAutorizado()
         && nuevo().duenioUid == request.auth.uid
+        && nuevo().get('restaurando', null) == null
         && tallerValido();
       allow read: if estaAutorizado()
         && resource.data.duenioUid == request.auth.uid;
@@ -70,10 +77,12 @@ service cloud.firestore {
       allow update: if estaAutorizado()
         && resource.data.duenioUid == request.auth.uid
         && nuevo().duenioUid == resource.data.duenioUid
+        && nuevo().get('restaurando', null) in [null, request.time, resource.data.get('restaurando', null)]
         && tallerValido();
 
       match /clientes/{c} {
         allow read: if esDuenio(t);
+        allow delete: if esDuenio(t) && restaurando(t);
         allow create, update: if esDuenio(t)
           && texto(nuevo().nombre, 500) && nuevo().nombre != ''
           && texto(nuevo().get('telefonoWhatsApp', ''), 30)
@@ -93,6 +102,7 @@ service cloud.firestore {
 
       match /ordenes/{o} {
         allow read: if esDuenio(t);
+        allow delete: if esDuenio(t) && restaurando(t);
         allow create, update: if esDuenio(t)
           && (soloCambia(['autoId', 'patente']) || (
             esEstado(nuevo().estado)
@@ -125,7 +135,8 @@ service cloud.firestore {
         match /pagos/{pg} {
           allow read, delete: if esDuenio(t);
           // Un pago no se corrige: se borra el último y se carga de nuevo.
-          allow create: if esDuenio(t)
+          allow create, update: if esDuenio(t)
+            && (resource == null || restaurando(t))
             && plata(nuevo().monto) && nuevo().monto > 0
             && nuevo().medio in ['efectivo', 'transferencia']
             && nuevo().fecha is timestamp
@@ -144,20 +155,24 @@ service cloud.firestore {
         }
         match /presupuestos/{p} {
           allow read: if esDuenio(t);
+          allow delete: if esDuenio(t) && restaurando(t);
           // Lo que se le mandó al cliente queda fijo: después solo cambia la respuesta.
-          allow create: if esDuenio(t)
+          allow create, update: if esDuenio(t)
+            && ((resource == null && nuevo().estado == 'enviado') || restaurando(t))
             && nuevo().version is int
             && plata(nuevo().total)
             && nuevo().detalle is list
-            && nuevo().estado == 'enviado';
+            && nuevo().estado in ['borrador', 'enviado', 'aceptado', 'rechazado'];
           allow update: if esDuenio(t)
             && soloCambia(['estado', 'respondidoEn'])
             && nuevo().estado in ['borrador', 'enviado', 'aceptado', 'rechazado'];
         }
         match /eventos/{e} {
           allow read: if esDuenio(t);
+          allow delete: if esDuenio(t) && restaurando(t);
           // El historial de estados no se cambia ni se borra.
-          allow create: if esDuenio(t)
+          allow create, update: if esDuenio(t)
+            && (resource == null || restaurando(t))
             && esEstado(nuevo().estadoNuevo)
             && (nuevo().estadoAnterior == null || esEstado(nuevo().estadoAnterior))
             && nuevo().fecha is timestamp

@@ -18,6 +18,7 @@ import { formularioPago } from './pantallas/pago.js';
 import { formularioService } from './pantallas/service.js';
 import { formularioTicket } from './pantallas/ticket.js';
 import { deudas } from './pantallas/deudas.js';
+import { pantallaRestaurar } from './pantallas/restaurar.js';
 import { auditoria } from './pantallas/auditoria.js';
 
 const RUTAS = {
@@ -36,6 +37,7 @@ const RUTAS = {
   ticket: formularioTicket,
   deudas,
   taller: formularioTaller,
+  restaurar: pantallaRestaurar,
   auditoria,
 };
 const MENU = { tablero: 'Taller', buscar: 'Buscar', deudas: 'Deudas', taller: 'Ajustes' };

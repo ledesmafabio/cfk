@@ -191,3 +191,36 @@ describe('validación de datos', () => {
     for (const r of ['ordenes/o1', 'ordenes/o1/eventos/e1', 'ordenes/o1/presupuestos/pr1']) await assertFails(deleteDoc(ruta(r)));
   });
 });
+
+describe('restaurar una copia', () => {
+  const ruta = (r) => doc(como('duenio'), `talleres/duenio${r}`);
+  const HISTORIA = ['/ordenes/o1/eventos/e1', '/ordenes/o1/presupuestos/pr1', '/ordenes/o1/pagos/p1', '/ordenes/o1'];
+  it('mientras dura deja corregir y borrar la historia', async () => {
+    await assertSucceeds(updateDoc(ruta(''), { restaurando: serverTimestamp() }));
+    await assertSucceeds(setDoc(ruta('/ordenes/o1/pagos/p1'), { ...PAGO, monto: 5 }));
+    await assertSucceeds(setDoc(ruta('/ordenes/o1/eventos/e1'), { ...EVENTO, estadoNuevo: 'consulta' }));
+    await assertSucceeds(setDoc(ruta('/ordenes/o1/presupuestos/pr2'), { ...PRESUPUESTO, estado: 'aceptado' }));
+    await assertFails(setDoc(ruta('/ordenes/o1/pagos/p1'), { ...PAGO, monto: -5 }));
+    await assertSucceeds(updateDoc(ruta(''), { nombre: 'Otro' }));
+    for (const r of HISTORIA) await assertSucceeds(deleteDoc(ruta(r)));
+    await assertFails(deleteDoc(doc(como('otro'), 'talleres/duenio/autos/AB123CD')));
+  });
+  it('al terminar vuelve a quedar fija', async () => {
+    await assertSucceeds(updateDoc(ruta(''), { restaurando: serverTimestamp() }));
+    await assertSucceeds(updateDoc(ruta(''), { restaurando: null }));
+    await assertFails(deleteDoc(ruta('/ordenes/o1/eventos/e1')));
+    await assertFails(setDoc(ruta('/ordenes/o1/pagos/p1'), { ...PAGO, monto: 5 }));
+  });
+  it('vence en una hora y no se puede poner otra fecha', async () => {
+    await assertFails(updateDoc(ruta(''), { restaurando: Timestamp.fromMillis(Date.now() + 86_400_000) }));
+    await entorno.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'talleres/duenio'), { restaurando: Timestamp.fromMillis(Date.now() - 3_700_000) }));
+    await assertFails(deleteDoc(ruta('/ordenes/o1')));
+  });
+  it('acepta un lote de 100 cambios', async () => {
+    const db = como('duenio');
+    await updateDoc(ruta(''), { restaurando: serverTimestamp() });
+    const lote = writeBatch(db);
+    for (let i = 0; i < 100; i += 1) lote.set(doc(db, `talleres/duenio/ordenes/x${i}`), { ...ORDEN, numero: i });
+    await assertSucceeds(lote.commit());
+  });
+});

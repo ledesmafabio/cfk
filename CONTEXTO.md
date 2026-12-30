@@ -27,7 +27,7 @@ Fotos o archivos de cualquier tipo, Google Drive, Firebase Storage, Cloud Functi
 
 ## 4. Modelo de datos (Firestore)
 
-Todo cuelga de `talleres/{t}`, salvo `autorizados`. Montos en **centavos** (número entero, pesos argentinos). Fechas como `Timestamp`. Nombres de campos en camelCase, sin tildes.
+Todo cuelga de `talleres/{t}`, salvo `autorizados` y `auditoria`. Montos en **centavos** (número entero, pesos argentinos). Fechas como `Timestamp`. Nombres de campos en camelCase, sin tildes.
 
 ### `talleres/{t}`
 | Campo | Tipo | Nota |
@@ -40,7 +40,11 @@ Todo cuelga de `talleres/{t}`, salvo `autorizados`. Montos en **centavos** (núm
 | contadorOrdenes | number | para el número correlativo de orden, se incrementa en transacción |
 
 ### `autorizados/{uid}`
-Cuentas que pueden usar la app. El id del documento es el UID de Firebase. Se edita solo desde la consola; el campo `nombre` (string) es para reconocerla.
+Cuentas que pueden usar la app. El id del documento es el UID de Firebase. Se edita solo desde la consola; el campo `nombre` (string) es para reconocerla y `admin` (boolean, opcional) deja ver la auditoría.
+
+### `auditoria/{a}`
+Qué se hizo en la app, para rastrear problemas. Nunca lleva nombres, teléfonos, patentes ni montos.
+uid, accion (string), orden (number o null, el número de orden), error (string o null), version (string), plataforma (`web` \| `apk`), fecha (la del dispositivo), recibido (la del servidor).
 
 ### `talleres/{t}/clientes/{c}`
 nombre (string), telefonoWhatsApp (string, formato internacional sin `+`, ej. `549` + característica + número), notas (string).
@@ -124,45 +128,21 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 10. **Patente:** se normaliza siempre antes de buscar o guardar. Se puede corregir: el auto pasa a un documento con la patente nueva y se actualizan `autoId` y `patente` en todas sus órdenes. Necesita conexión, y la patente nueva no puede estar cargada.
 11. **Datos de apertura:** se pueden corregir en cualquier estado. Si cambian los días estimados se recalcula `fechas.entregaEstimada`. El tipo no se cambia si ya hay un registro de service.
 12. **Último km del auto:** `kmUltimo` toma los km de cada orden (`kmIngreso`, `kmEgreso` y `service.km`, el mayor) si superan a los del auto. Solo baja cuando se corrige la misma orden de la que había salido. Si se cargan menos km que los del auto, la app avisa y deja guardar.
+13. **Cerrar sesión:** borra del dispositivo los datos del taller. Si hay cambios sin subir, la app avisa y no sale.
+14. **Copia de seguridad:** un archivo JSON con todo lo del taller, que se baja desde Ajustes. Restaurarla se hace a mano.
 
 ## 7. Reglas de seguridad de Firestore
 
 Un solo usuario por taller: solo la cuenta que lo creó lee y escribe. Además, la cuenta tiene que estar en `autorizados`; al sacarla de ahí pierde el acceso.
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{db}/documents {
-    // Cuentas que pueden usar la app. Se cargan a mano en la consola de Firebase:
-    // un documento por cuenta, con su UID como id.
-    function estaAutorizado() {
-      return request.auth != null &&
-        exists(/databases/$(db)/documents/autorizados/$(request.auth.uid));
-    }
-    function esDuenio(t) {
-      return estaAutorizado() &&
-        get(/databases/$(db)/documents/talleres/$(t)).data.duenioUid == request.auth.uid;
-    }
-    // Nadie lee ni cambia la lista desde la app.
-    match /autorizados/{uid} {
-      allow read, write: if false;
-    }
-    match /talleres/{t} {
-      allow create: if estaAutorizado()
-        && request.resource.data.duenioUid == request.auth.uid;
-      allow read: if estaAutorizado()
-        && resource.data.duenioUid == request.auth.uid;
-      // El dueño no se puede cambiar y el taller no se borra desde la app.
-      allow update: if estaAutorizado()
-        && resource.data.duenioUid == request.auth.uid
-        && request.resource.data.duenioUid == resource.data.duenioUid;
-      match /{coleccion}/{document=**} {
-        allow read, write: if esDuenio(t);
-      }
-    }
-  }
-}
-```
+Las reglas completas están en `firestore.rules`. En resumen:
+
+- **Acceso:** cada cuenta autorizada lee y escribe solo su taller.
+- **Validación:** se controla el tipo y el tamaño de lo que se guarda. Una colección que no figure en las reglas no se puede usar.
+- **Lo que no se borra:** órdenes, clientes, presupuestos y eventos. Los pagos no se corrigen: se borra el último y se carga de nuevo.
+- **`autorizados`:** cada cuenta ve solo su documento. La lista completa la ve el administrador (`admin: true`) y se cambia solo desde la consola.
+- **`auditoria`:** cada cuenta agrega registros propios. Solo los lee el administrador, y nadie los cambia ni los borra desde la app.
+
 
 Toda regla nueva se prueba con `@firebase/rules-unit-testing` en el emulador antes de publicarla.
 

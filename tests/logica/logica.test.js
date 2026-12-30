@@ -8,6 +8,29 @@ import { calcularGarantiaHasta, estaEnGarantia } from '../../src/logica/garantia
 import { correspondeCambioAceite, proponerProximoCambio } from '../../src/logica/service.js';
 import { coincide, congelar, hayTrabajoAcordado, itemsPendientes, ultimoPresupuesto } from '../../src/logica/presupuesto.js';
 import { enlaceWhatsApp, mensajePresupuesto, mensajeRecordatorio, normalizarTelefono } from '../../src/logica/whatsapp.js';
+import { describirError } from '../../src/logica/errores.js';
+import { aTextoPlano } from '../../src/logica/respaldo.js';
+
+describe('auditoría', () => {
+  it('de los errores de Firebase guarda solo el código, porque el mensaje puede traer la patente', () => {
+    const error = Object.assign(new Error('No document to update: talleres/x/autos/AB123CD'), { name: 'FirebaseError', code: 'not-found' });
+    expect(describirError(error)).toBe('not-found');
+  });
+  it('no guarda mensajes desconocidos, y sí los del código con su lugar', () => {
+    expect(describirError(new Error('Marta Gómez'))).not.toContain('Marta');
+    expect(describirError(new TypeError('x is undefined'))).toMatch(/^TypeError · x is undefined · logica\.test\.js:\d+:\d+$/);
+    expect(describirError(undefined)).toBe('Error');
+  });
+});
+
+describe('copia de seguridad', () => {
+  it('pasa las fechas a texto en cualquier nivel', () => {
+    const fecha = new Date('2026-12-30T12:00:00Z');
+    expect(aTextoPlano({ a: [{ f: { toDate: () => fecha } }], b: fecha, c: null, d: 5 })).toEqual({
+      a: [{ f: '2026-12-30T12:00:00.000Z' }], b: '2026-12-30T12:00:00.000Z', c: null, d: 5,
+    });
+  });
+});
 
 describe('patente', () => {
   it.each([['ab 123 cd', 'AB123CD'], ['abc-123', 'ABC123'], [' AB.123/CD ', 'AB123CD'], [null, '']])(

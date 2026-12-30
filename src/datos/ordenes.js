@@ -2,23 +2,24 @@ import {
   doc, onSnapshot, query, runTransaction, Timestamp, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
-import { ESTADOS_FINALES, puedePasar } from '../logica/estados.js';
+import { ESTADOS, ESTADOS_FINALES, puedePasar } from '../logica/estados.js';
 import { calcularGarantiaHasta } from '../logica/garantia.js';
 import { kmUltimoDelAuto } from '../logica/kilometros.js';
+import { anotar } from './auditoria.js';
 import { datos, refColeccion, refDoc, refTaller } from './taller.js';
 
 /** Crea la orden con el número siguiente del taller. Necesita conexión para no repetir números. */
-export function crearOrden({ auto, cliente, enTaller, estimacionDias, ...campos }) {
+export async function crearOrden({ auto, cliente, enTaller, estimacionDias, ...campos }) {
   const ahora = Timestamp.now();
   const estado = enTaller ? 'ingresado' : 'consulta';
   const ref = doc(refColeccion('ordenes'));
 
-  return runTransaction(db, async (tx) => {
-    const numero = ((await tx.get(refTaller())).data().contadorOrdenes ?? 0) + 1;
-    tx.update(refTaller(), { contadorOrdenes: numero });
+  const numero = await runTransaction(db, async (tx) => {
+    const siguiente = ((await tx.get(refTaller())).data().contadorOrdenes ?? 0) + 1;
+    tx.update(refTaller(), { contadorOrdenes: siguiente });
     tx.set(ref, {
       ...campos,
-      numero,
+      numero: siguiente,
       estado,
       autoId: auto.id,
       patente: auto.patente,
@@ -38,14 +39,17 @@ export function crearOrden({ auto, cliente, enTaller, estimacionDias, ...campos 
     });
     tx.set(doc(refColeccion('ordenes', ref.id, 'eventos')), evento(null, estado, ahora));
     anotarKm(tx, auto.id, null, campos);
-    return ref.id;
+    return siguiente;
   });
+  anotar('Abrió una orden', { orden: { numero } });
+  return ref.id;
 }
 
 /** Pasa la orden a otro estado. `datosExtra` son campos de la orden que se guardan junto con el cambio. */
 export function cambiarEstado(orden, estadoNuevo, datosExtra) {
   const lote = writeBatch(db);
   anotarCambioEstado(lote, orden, estadoNuevo, datosExtra);
+  anotar(`Pasó a ${ESTADOS[estadoNuevo].toLowerCase()}`, { orden });
   return lote.commit();
 }
 
@@ -57,6 +61,7 @@ export function corregirOrden(orden, campos) {
     'fechas.entregaEstimada': orden.fechas.ingreso ? sumarDias(orden.fechas.ingreso, campos.estimacionDias) : null,
   });
   anotarKm(lote, orden.autoId, orden, { ...orden, ...campos });
+  anotar('Editó los datos de la orden', { orden });
   return lote.commit();
 }
 

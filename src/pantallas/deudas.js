@@ -4,6 +4,7 @@ import { seguirSinSaldar } from '../datos/ordenes.js';
 import { mostrarPesos } from '../logica/dinero.js';
 import { esDeuda } from '../logica/totales.js';
 import { enlaceWhatsApp, mensajeRecordatorio } from '../logica/whatsapp.js';
+import { anotarError } from '../datos/auditoria.js';
 import { h } from '../ui/dom.js';
 import { chapa, encabezado, etiquetaEstado, mostrarFecha, vacio } from '../ui/piezas.js';
 
@@ -11,7 +12,7 @@ export function deudas({ vivo, alSalir }) {
   let ordenes = null;
   let error = null;
   let refrescar = () => {};
-  alSalir(seguirSinSaldar((o) => { ordenes = o.filter(esDeuda); refrescar(); }, (e) => { console.error(e); error = e; refrescar(); }));
+  alSalir(seguirSinSaldar((o) => { ordenes = o.filter(esDeuda); refrescar(); }, (e) => { anotarError('No se pudo cargar', e); error = e; refrescar(); }));
 
   return vivo((volverADibujar) => {
     refrescar = volverADibujar;

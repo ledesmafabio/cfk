@@ -2,6 +2,9 @@ import { datos, guardarTaller } from '../datos/taller.js';
 import { cambiarPatente, guardarAuto, guardarCliente } from '../datos/autos.js';
 import { mostrarPatente, normalizarPatente } from '../logica/patente.js';
 import { normalizarTelefono } from '../logica/whatsapp.js';
+import { anotarError, esAdministrador } from '../datos/auditoria.js';
+import { armarRespaldo } from '../datos/respaldo.js';
+import { entregarArchivo } from '../descargar.js';
 import { salir } from '../sesion.js';
 import { avisar, h, ir, vigilar } from '../ui/dom.js';
 import { campo, camposNumero, encabezado, leerEntero, marcarError, vacio } from '../ui/piezas.js';
@@ -100,7 +103,7 @@ export function formularioAuto({ ruta, params: [patenteUrl = ''] }) {
       const id = await cambiarPatente(auto.id, cambios, nuevo);
       location.replace(`#/auto/${id}`); // la ficha anterior ya no existe
     } catch (error) {
-      console.error(error);
+      anotarError('No se pudo cambiar la patente', error);
       avisar(`No se pudo cambiar la patente (${error.code ?? error.message}).`, 'error');
       boton.disabled = false;
     }
@@ -111,7 +114,7 @@ export function formularioAuto({ ruta, params: [patenteUrl = ''] }) {
     encabezado(esNuevo ? 'Auto nuevo' : `Editar ${mostrarPatente(auto.patente)}`, volver),
     h('form', { onsubmit: guardar },
       campo('patente', 'Patente', {
-        value: mostrarPatente(auto.patente), required: true, autocapitalize: 'characters', class: 'mayusculas',
+        value: mostrarPatente(auto.patente), required: true, maxlength: 20, autocapitalize: 'characters', class: 'mayusculas',
         ayuda: !esNuevo && 'Si la corregís, cambia también en todas sus órdenes.',
       }),
       h('div', { class: 'dos' },
@@ -131,6 +134,8 @@ export function formularioAuto({ ruta, params: [patenteUrl = ''] }) {
 
 export function formularioTaller() {
   const { taller } = datos;
+  const paraAdministrador = h('a', { class: 'boton', href: '#/auditoria', hidden: true }, 'Auditoría');
+  esAdministrador().then((si) => { paraAdministrador.hidden = !si; });
   return [
     encabezado('Mi taller'),
     h('form', { onsubmit: (e) => {
@@ -149,10 +154,49 @@ export function formularioTaller() {
       campo('nombre', 'Nombre', { value: taller.nombre, required: true }),
       campo('telefono', 'Teléfono', { value: taller.telefono, type: 'tel' }),
       campo('direccion', 'Dirección', { value: taller.direccion }),
-      campo('plazoGarantiaDias', 'Días de garantía', { value: taller.plazoGarantiaDias, ...camposNumero }),
+      campo('plazoGarantiaDias', 'Días de garantía', { value: taller.plazoGarantiaDias, ...camposNumero, maxlength: 4 }),
       campo('intervaloAceiteKm', 'Km entre cambios de aceite', { value: taller.intervaloAceiteKm, ...camposNumero }),
-      campo('entregasAviso', 'Avisar después de esta cantidad de pagos', { value: taller.entregasAviso, ...camposNumero }),
+      campo('entregasAviso', 'Avisar después de esta cantidad de pagos', { value: taller.entregasAviso, ...camposNumero, maxlength: 4 }),
       h('button', { class: 'boton principal' }, 'Guardar')),
-    h('button', { class: 'boton', type: 'button', onclick: salir }, 'Cerrar sesión'),
+    h('section', { class: 'panel' }, h('h2', {}, 'Copia de seguridad'),
+      h('p', {}, 'Baja un archivo con todo lo cargado. Tiene datos de tus clientes: guardalo en un lugar seguro.'),
+      botonRespaldo()),
+    paraAdministrador,
+    botonSalir(),
   ];
+}
+
+function botonRespaldo() {
+  const boton = h('button', { class: 'boton', type: 'button', onclick: async () => {
+    if (!navigator.onLine) return avisar('Para descargar la copia hace falta conexión.', 'error');
+    boton.disabled = true;
+    try {
+      const fecha = new Date();
+      const dia = [fecha.getFullYear(), fecha.getMonth() + 1, fecha.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+      await entregarArchivo(`cfk-copia-${dia}.json`, await armarRespaldo());
+    } catch (error) {
+      anotarError('No se pudo armar la copia', error);
+      avisar('No se pudo armar la copia. Revisá la conexión y probá de nuevo.', 'error');
+    } finally {
+      boton.disabled = false;
+    }
+    return undefined;
+  } }, 'Descargar copia');
+  return boton;
+}
+
+/** Al salir se borran los datos del dispositivo, así que antes tiene que estar todo subido. */
+function botonSalir() {
+  const boton = h('button', { class: 'boton', type: 'button', onclick: async () => {
+    boton.disabled = true;
+    try {
+      await salir();
+    } catch (error) {
+      avisar(error.message === 'sin-subir'
+        ? 'Hay cambios que todavía no se subieron. Conectate a internet y probá de nuevo, para no perderlos.'
+        : 'No se pudo cerrar la sesión. Probá de nuevo.', 'error');
+      boton.disabled = false;
+    }
+  } }, 'Cerrar sesión');
+  return boton;
 }

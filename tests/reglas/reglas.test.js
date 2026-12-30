@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where, writeBatch,
+  collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
@@ -9,6 +9,23 @@ let entorno;
 const como = (uid) => entorno.authenticatedContext(uid).firestore();
 const nadie = () => entorno.unauthenticatedContext().firestore();
 const miTaller = (db, uid) => query(collection(db, 'talleres'), where('duenioUid', '==', uid));
+
+const PAGO = { monto: 100, medio: 'efectivo', nota: '', fecha: Timestamp.now(), numeroEntrega: 1, saldoDespues: 0 };
+const ITEM = {
+  tipo: 'repuesto', descripcion: 'Filtro', cantidad: 1.5, precio: 100, compradoPor: 'mecanico', costoEnvio: 0,
+  estadoRepuesto: null, ticketId: null, presupuestoId: null,
+};
+const ORDEN = {
+  tipo: 'reparacion', numero: 1, estado: 'ingresado', autoId: 'AB123CD', patente: 'AB123CD', descripcionCliente: '',
+  observacionesIngreso: '', diagnosticoInicial: '', estimacionDias: null, kmIngreso: null, kmEgreso: null, fechas: {},
+  totales: { manoObra: 0, repuestos: 0, total: 0, pagado: 0, saldo: 0 }, estadoCobro: 'pendiente',
+};
+const TICKET = { proveedorId: null, comercio: 'El Tano', numero: '', fecha: Timestamp.now(), importe: 100, compradoPor: 'mecanico' };
+const PRESUPUESTO = { version: 1, total: 100, detalle: [], estado: 'enviado', enviadoEn: Timestamp.now(), respondidoEn: null, canal: 'whatsapp' };
+const EVENTO = { estadoAnterior: null, estadoNuevo: 'ingresado', fecha: Timestamp.now(), nota: '' };
+const registro = (uid) => ({
+  uid, accion: 'Borró el último pago', orden: 12, error: null, version: 'abc1234', plataforma: 'web', fecha: Timestamp.now(), recibido: serverTimestamp(),
+});
 
 beforeAll(async () => {
   entorno = await initializeTestEnvironment({
@@ -20,12 +37,18 @@ beforeEach(async () => {
   await entorno.clearFirestore();
   await entorno.withSecurityRulesDisabled(async (c) => {
     const db = c.firestore();
+    await setDoc(doc(db, 'autorizados/admin'), { admin: true });
+    await setDoc(doc(db, 'auditoria/a1'), { uid: 'duenio', accion: 'Abrió la app' });
     // 'exduenio' tiene taller pero ya no está autorizado.
     for (const uid of ['duenio', 'otro', 'nuevo']) await setDoc(doc(db, 'autorizados', uid), {});
     for (const uid of ['duenio', 'exduenio']) {
       await setDoc(doc(db, 'talleres', uid), { duenioUid: uid, nombre: 'CFK' });
       await setDoc(doc(db, 'talleres', uid, 'autos/AB123CD'), { patente: 'AB123CD' });
-      await setDoc(doc(db, 'talleres', uid, 'ordenes/o1/pagos/p1'), { monto: 100 });
+      await setDoc(doc(db, 'talleres', uid, 'ordenes/o1'), ORDEN);
+      await setDoc(doc(db, 'talleres', uid, 'ordenes/o1/items/i1'), ITEM);
+      await setDoc(doc(db, 'talleres', uid, 'ordenes/o1/presupuestos/pr1'), PRESUPUESTO);
+      await setDoc(doc(db, 'talleres', uid, 'ordenes/o1/eventos/e1'), EVENTO);
+      await setDoc(doc(db, 'talleres', uid, 'ordenes/o1/pagos/p1'), PAGO);
     }
   });
 });
@@ -36,7 +59,7 @@ describe('dueño autorizado', () => {
     await assertSucceeds(getDoc(doc(db, 'talleres/duenio')));
     await assertSucceeds(updateDoc(doc(db, 'talleres/duenio'), { nombre: 'Otro' }));
     await assertSucceeds(getDocs(collection(db, 'talleres/duenio/autos')));
-    await assertSucceeds(setDoc(doc(db, 'talleres/duenio/ordenes/o1/pagos/p2'), { monto: 200 }));
+    await assertSucceeds(setDoc(doc(db, 'talleres/duenio/ordenes/o1/pagos/p2'), PAGO));
     await assertSucceeds(deleteDoc(doc(db, 'talleres/duenio/ordenes/o1/pagos/p1')));
   });
   it('encuentra su taller, y si es nuevo lo crea', async () => {
@@ -47,7 +70,7 @@ describe('dueño autorizado', () => {
   it('guarda muchos cambios juntos sin chocar con el límite de consultas de las reglas', async () => {
     const db = como('duenio');
     const lote = writeBatch(db);
-    for (let i = 0; i < 60; i += 1) lote.set(doc(db, `talleres/duenio/ordenes/o1/items/i${i}`), { precio: i });
+    for (let i = 0; i < 60; i += 1) lote.set(doc(db, `talleres/duenio/ordenes/o1/items/i${i}`), ITEM);
     await assertSucceeds(lote.commit());
   });
   it('no regala ni borra el taller', async () => {
@@ -73,10 +96,12 @@ describe.each([
     await assertFails(setDoc(doc(db, 'talleres/duenio/autos/ZZ999ZZ'), { patente: 'ZZ999ZZ' }));
     await assertFails(setDoc(doc(db, 'talleres/t2'), { duenioUid: 'duenio' }));
   });
-  it('no ve ni cambia la lista de autorizados', async () => {
+  it('no ve ni cambia la lista de autorizados ni la auditoría', async () => {
     const db = base();
     await assertFails(getDocs(collection(db, 'autorizados')));
-    await assertFails(getDoc(doc(db, 'autorizados', uid)));
+    await assertFails(getDoc(doc(db, 'autorizados/duenio')));
+    await assertFails(getDocs(collection(db, 'auditoria')));
+    await assertFails(getDoc(doc(db, 'auditoria/a1')));
     await assertFails(setDoc(doc(db, 'autorizados', uid), {}));
     await assertFails(deleteDoc(doc(db, 'autorizados/duenio')));
   });
@@ -93,5 +118,76 @@ describe('cuentas sin autorizar', () => {
     await assertFails(getDoc(doc(db, 'talleres/exduenio')));
     await assertFails(getDocs(collection(db, 'talleres/exduenio/autos')));
     await assertFails(setDoc(doc(db, 'talleres/exduenio/autos/ZZ999ZZ'), { patente: 'ZZ999ZZ' }));
+  });
+});
+
+describe('auditoría', () => {
+  it('cualquier cuenta autorizada agrega registros propios, pero no los lee, cambia ni borra', async () => {
+    const db = como('duenio');
+    await assertSucceeds(setDoc(doc(db, 'auditoria/n1'), registro('duenio')));
+    await assertFails(setDoc(doc(db, 'auditoria/n2'), registro('otro')));
+    await assertFails(setDoc(doc(db, 'auditoria/n2'), { ...registro('duenio'), recibido: Timestamp.fromMillis(0) }));
+    await assertFails(setDoc(doc(db, 'auditoria/n2'), { ...registro('duenio'), cliente: 'Marta' }));
+    await assertFails(getDoc(doc(db, 'auditoria/a1')));
+    await assertFails(updateDoc(doc(db, 'auditoria/a1'), { accion: 'otra' }));
+    await assertFails(deleteDoc(doc(db, 'auditoria/a1')));
+  });
+  it('una cuenta sin autorizar no agrega', async () => {
+    await assertFails(setDoc(doc(como('intruso'), 'auditoria/n1'), registro('intruso')));
+    await assertFails(setDoc(doc(nadie(), 'auditoria/n1'), registro('x')));
+  });
+  it('el administrador la lee con los nombres, sin cambiar nada ni ver talleres ajenos', async () => {
+    const db = como('admin');
+    await assertSucceeds(getDocs(query(collection(db, 'auditoria'), orderBy('recibido', 'desc'), limit(200))));
+    await assertSucceeds(getDocs(collection(db, 'autorizados')));
+    await assertFails(deleteDoc(doc(db, 'auditoria/a1')));
+    await assertFails(setDoc(doc(db, 'autorizados/amigo'), {}));
+    await assertFails(getDoc(doc(db, 'talleres/duenio')));
+    await assertFails(getDocs(collection(db, 'talleres/duenio/clientes')));
+  });
+  it('cada cuenta ve solo su propia autorización y no se puede hacer administradora', async () => {
+    await assertSucceeds(getDoc(doc(como('duenio'), 'autorizados/duenio')));
+    await assertFails(getDoc(doc(como('duenio'), 'autorizados/otro')));
+    await assertFails(updateDoc(doc(como('duenio'), 'autorizados/duenio'), { admin: true }));
+  });
+});
+
+describe('validación de datos', () => {
+  const ruta = (r) => doc(como('duenio'), `talleres/duenio/${r}`);
+  it.each([
+    ['cliente', 'clientes/c1', { nombre: 'Marta', telefonoWhatsApp: '', notas: '' }],
+    ['auto', 'autos/ZZ999ZZ', { patente: 'ZZ999ZZ', marca: 'Fiat', modelo: 'Uno', anio: null, kmUltimo: 5 }],
+    ['orden', 'ordenes/o2', ORDEN],
+    ['ítem', 'ordenes/o1/items/i2', ITEM],
+    ['pago', 'ordenes/o1/pagos/p2', PAGO],
+    ['ticket', 'ordenes/o1/tickets/t1', TICKET],
+    ['presupuesto', 'ordenes/o1/presupuestos/p2', PRESUPUESTO],
+    ['evento', 'ordenes/o1/eventos/e2', EVENTO],
+  ])('acepta un %s bien cargado', (_, r, datos) => assertSucceeds(setDoc(ruta(r), datos)));
+  it.each([
+    ['un cliente sin nombre', 'clientes/c1', { nombre: '' }],
+    ['un texto enorme', 'clientes/c1', { nombre: 'x'.repeat(501) }],
+    ['un auto con otra patente', 'autos/ZZ999ZZ', { patente: 'AB123CD', marca: '', modelo: '' }],
+    ['una orden con un estado inventado', 'ordenes/o2', { ...ORDEN, estado: 'rota' }],
+    ['kilómetros negativos', 'ordenes/o2', { ...ORDEN, kmIngreso: -1 }],
+    ['un precio que no es número', 'ordenes/o1/items/i2', { ...ITEM, precio: '100' }],
+    ['un ítem sin cantidad', 'ordenes/o1/items/i2', { ...ITEM, cantidad: 0 }],
+    ['un pago negativo', 'ordenes/o1/pagos/p2', { ...PAGO, monto: -100 }],
+    ['un pago cambiado', 'ordenes/o1/pagos/p1', { ...PAGO, monto: 1 }],
+    ['un ticket sin fecha', 'ordenes/o1/tickets/t1', { ...TICKET, fecha: null }],
+    ['un evento cambiado', 'ordenes/o1/eventos/e1', { ...EVENTO, estadoNuevo: 'entregada' }],
+    ['un presupuesto con otro total', 'ordenes/o1/presupuestos/pr1', { ...PRESUPUESTO, total: 1 }],
+    ['una colección desconocida', 'inventada/x', { a: 1 }],
+  ])('rechaza %s', (_, r, datos) => assertFails(setDoc(ruta(r), datos)));
+  it('permite los cambios parciales que hace la app', async () => {
+    await assertSucceeds(updateDoc(ruta('autos/AB123CD'), { kmUltimo: 100, proximoCambioKm: 10100 }));
+    await assertSucceeds(updateDoc(ruta('ordenes/o1'), { estado: 'diagnosticado', diagnosticoInicial: 'Batería' }));
+    await assertSucceeds(updateDoc(ruta('ordenes/o1'), { autoId: 'ZZ999ZZ', patente: 'ZZ999ZZ' }));
+    await assertSucceeds(updateDoc(ruta('ordenes/o1/items/i1'), { ticketId: 't1' }));
+    await assertSucceeds(updateDoc(ruta('ordenes/o1/presupuestos/pr1'), { estado: 'aceptado', respondidoEn: Timestamp.now() }));
+    await assertFails(updateDoc(ruta('ordenes/o1'), { numero: 9 }));
+  });
+  it('la historia no se borra', async () => {
+    for (const r of ['ordenes/o1', 'ordenes/o1/eventos/e1', 'ordenes/o1/presupuestos/pr1']) await assertFails(deleteDoc(ruta(r)));
   });
 });

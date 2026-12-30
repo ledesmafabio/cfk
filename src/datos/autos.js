@@ -1,6 +1,7 @@
 import { doc, getDocsFromServer, query, where, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { normalizarPatente } from '../logica/patente.js';
+import { anotar } from './auditoria.js';
 import { datos, refColeccion, refDoc } from './taller.js';
 
 // Sin conexión, Firestore guarda en el teléfono y sincroniza después, pero la promesa recién se
@@ -11,6 +12,7 @@ export function guardarCliente(id, cliente) {
   const lote = writeBatch(db);
   const ref = id ? refDoc('clientes', id) : doc(refColeccion('clientes'));
   lote.set(ref, cliente, { merge: true });
+  anotar(id ? 'Editó un cliente' : 'Cargó un cliente');
   return { id: ref.id, guardado: lote.commit() };
 }
 
@@ -24,6 +26,7 @@ export function guardarAuto(auto, clienteNuevo) {
     lote.set(ref, clienteNuevo);
     clienteId = ref.id;
   }
+  anotar(datos.autos.has(patente) ? 'Editó un auto' : 'Cargó un auto');
   lote.set(refDoc('autos', patente), { ...auto, patente, clienteId }, { merge: true });
   return { id: patente, guardado: lote.commit() };
 }
@@ -47,6 +50,7 @@ export async function cambiarPatente(patenteAnterior, auto, clienteNuevo) {
   lote.delete(refDoc('autos', patenteAnterior));
   ordenes.forEach((o) => lote.update(o.ref, { autoId: patente, patente }));
   await lote.commit();
+  anotar('Cambió una patente');
   return patente;
 }
 

@@ -1,4 +1,5 @@
 import { seguirDetalle } from '../datos/detalle.js';
+import { anotarError } from '../datos/auditoria.js';
 import { h } from '../ui/dom.js';
 import { encabezado, vacio } from '../ui/piezas.js';
 
@@ -19,7 +20,7 @@ export function formularioDeOrden({ params: [ordenId], alSalir }, dibujar) {
     if (d) redibujar();
     else zona.replaceChildren(encabezado('Orden', 'tablero'), vacio('No se encontró esta orden.'));
   }, (e) => {
-    console.error(e);
+    anotarError('No se pudo cargar', e);
     zona.replaceChildren(encabezado('Orden', 'tablero'), vacio('No se pudo cargar la orden.'));
   }));
   return zona;

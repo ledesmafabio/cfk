@@ -3,7 +3,8 @@ import {
   browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator, indexedDBLocalPersistence, initializeAuth,
 } from 'firebase/auth';
 import {
-  connectFirestoreEmulator, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  clearIndexedDbPersistence, connectFirestoreEmulator, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  terminate, waitForPendingWrites,
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -30,5 +31,26 @@ if (hayConfiguracion) {
   if (esLocal) {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  }
+}
+
+const esperar = (ms) => new Promise((listo) => { setTimeout(listo, ms); });
+
+/** ¿Ya llegó todo al servidor? Sin conexión y con cambios guardados en el dispositivo, da false. */
+export const todoSubido = (ms = 5000) => Promise.race([waitForPendingWrites(db).then(() => true), esperar(ms).then(() => false)]);
+
+export const cerrarBase = () => terminate(db);
+
+/** Borra lo que Firestore guardó en este dispositivo. Otra pestaña abierta lo traba un momento, hasta que se recarga. */
+export async function borrarDatosLocales() {
+  await cerrarBase();
+  for (let intento = 1; ; intento += 1) {
+    try {
+      await clearIndexedDbPersistence(db);
+      return;
+    } catch (error) {
+      if (intento === 10) throw error;
+      await esperar(300);
+    }
   }
 }

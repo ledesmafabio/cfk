@@ -25,7 +25,7 @@ export function campo(nombre, texto, { opciones, ayuda, largo, value = '', ...pr
     control = h('select', comunes, Object.entries(opciones).map(([v, t]) => h('option', { value: v }, t)));
     control.value = value;
   } else {
-    control = h(largo ? 'textarea' : 'input', { autocomplete: 'off', ...comunes, value });
+    control = h(largo ? 'textarea' : 'input', { autocomplete: 'off', maxlength: largo ? 2000 : 200, ...comunes, value });
   }
   return h('div', { class: 'campo' }, h('label', { for: id }, texto), control, ayuda && h('p', { class: 'ayuda', id: ayudaId }, ayuda));
 }
@@ -83,7 +83,9 @@ export function botonConfirmar(texto, accion, { principal = false } = {}) {
   return boton;
 }
 
-export const camposNumero = { inputmode: 'numeric', pattern: '[0-9.]*', title: 'Solo números' };
+/** Importes: hasta 9.999.999.999 o 9999999999,99. */
+export const camposPlata = { inputmode: 'decimal', maxlength: 13 };
+export const camposNumero = { inputmode: 'numeric', maxlength: 9, pattern: '[0-9.]*', title: 'Solo números' };
 /** "85.000" → 85000; vacío → null. */
 export const leerEntero = (texto) => {
   const limpio = String(texto ?? '').replace(/\D/g, '');

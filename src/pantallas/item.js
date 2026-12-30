@@ -3,7 +3,7 @@ import { leerCantidad, leerPesos, mostrarPesos, pesosEditables } from '../logica
 import { ESTADOS_FINALES } from '../logica/estados.js';
 import { importeItem } from '../logica/totales.js';
 import { avisar, h, ir, vigilar } from '../ui/dom.js';
-import { botonConfirmar, campo, elegir, encabezado, marcarError, vacio } from '../ui/piezas.js';
+import { botonConfirmar, campo, camposPlata, elegir, encabezado, marcarError, vacio } from '../ui/piezas.js';
 import { formularioDeOrden } from './formulario-orden.js';
 
 const TIPOS = { manoObra: 'Mano de obra', repuesto: 'Repuesto', insumo: 'Insumo', tercero: 'Tercero', revision: 'Revisión' };
@@ -56,12 +56,12 @@ export function formularioItem(contexto) {
       return [encabezado('Ítem', volver), vacio('Este ítem no se puede editar.')];
     }
     const extras = {
-      cantidad: campo('cantidad', 'Cantidad', { value: String(item.cantidad ?? 1).replace('.', ','), inputmode: 'decimal' }),
+      cantidad: campo('cantidad', 'Cantidad', { value: String(item.cantidad ?? 1).replace('.', ','), inputmode: 'decimal', maxlength: 8 }),
       compradoPor: elegir('compradoPor', '¿Quién lo compra?', { mecanico: 'Yo', cliente: 'El cliente' }, item.compradoPor),
-      costoEnvio: campo('costoEnvio', 'Costo de envío', { value: item.costoEnvio ? pesosEditables(item.costoEnvio) : '', inputmode: 'decimal', ayuda: 'Solo si es de otra localidad.' }),
+      costoEnvio: campo('costoEnvio', 'Costo de envío', { value: item.costoEnvio ? pesosEditables(item.costoEnvio) : '', ...camposPlata, ayuda: 'Solo si es de otra localidad.' }),
       estadoRepuesto: elegir('estadoRepuesto', 'Estado', ESTADOS_REPUESTO, item.estadoRepuesto ?? ''),
     };
-    const precio = campo('precio', 'Precio', { value: pesosEditables(item.precio), inputmode: 'decimal' });
+    const precio = campo('precio', 'Precio', { value: pesosEditables(item.precio), ...camposPlata });
     const etiquetaPrecio = precio.querySelector('label');
     const formulario = h('form', { novalidate: true, onsubmit: (e) => guardar(e, { itemId, actual, volver, redibujar, zona }) },
       elegir('tipo', 'Tipo', TIPOS, item.tipo),

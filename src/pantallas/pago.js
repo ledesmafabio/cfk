@@ -3,7 +3,7 @@ import { borrarUltimoPago, guardarPago } from '../datos/detalle.js';
 import { leerPesos, mostrarPesos, pesosEditables } from '../logica/dinero.js';
 import { avisarPorEntregas, calcularTotales } from '../logica/totales.js';
 import { h, ir, vigilar } from '../ui/dom.js';
-import { botonConfirmar, campo, campoFecha, elegir, encabezado, leerFecha, marcarError, mostrarFecha } from '../ui/piezas.js';
+import { botonConfirmar, campo, campoFecha, camposPlata, elegir, encabezado, leerFecha, marcarError, mostrarFecha } from '../ui/piezas.js';
 import { formularioDeOrden } from './formulario-orden.js';
 
 const MEDIOS = { efectivo: 'Efectivo', transferencia: 'Transferencia' };
@@ -33,7 +33,7 @@ export function formularioPago(contexto) {
     const saldo = saldoActual();
     const aviso = h('p', { class: 'nota', role: 'alert', hidden: true });
     const boton = h('button', { class: 'boton principal' }, 'Registrar');
-    const monto = campo('monto', 'Monto', { inputmode: 'decimal' });
+    const monto = campo('monto', 'Monto', { ...camposPlata });
     let confirmado = false;
 
     function guardar(e) {

@@ -6,7 +6,7 @@ import { ESTADOS, ESTADOS_FINALES, puedePasar } from '../logica/estados.js';
 import { calcularGarantiaHasta } from '../logica/garantia.js';
 import { kmUltimoDelAuto } from '../logica/kilometros.js';
 import { anotar } from './auditoria.js';
-import { datos, refColeccion, refDoc, refTaller } from './taller.js';
+import { datos, refColeccion, refDoc, refTaller, vigentes } from './taller.js';
 
 /** Crea la orden con el número siguiente del taller. Necesita conexión para no repetir números. */
 export async function crearOrden({ auto, cliente, enTaller, estimacionDias, ...campos }) {
@@ -94,20 +94,19 @@ export function anotarCambioEstado(lote, orden, estadoNuevo, datosExtra = {}) {
 }
 
 // Se ordena acá y no en la consulta: son pocas órdenes y así Firestore no necesita índices compuestos.
-const lista = (foto) => foto.docs.map((d) => ({ id: d.id, ...d.data() }));
 const milis = (marca) => marca?.toMillis() ?? 0;
 
 /** Órdenes de un auto, de la más nueva a la más vieja. */
 export function seguirHistorial(autoId, avisar, fallo) {
   const inicio = (o) => milis(o.fechas.ingreso ?? o.fechas.consulta);
   const consulta = query(refColeccion('ordenes'), where('autoId', '==', autoId));
-  return onSnapshot(consulta, (foto) => avisar(lista(foto).sort((a, b) => inicio(b) - inicio(a))), fallo);
+  return onSnapshot(consulta, (foto) => avisar(vigentes(foto).sort((a, b) => inicio(b) - inicio(a))), fallo);
 }
 
 /** Órdenes sin cobrar del todo, primero las que hace más que se entregaron. */
 export function seguirSinSaldar(avisar, fallo) {
   const consulta = query(refColeccion('ordenes'), where('estadoCobro', 'in', ['pendiente', 'parcial']));
-  return onSnapshot(consulta, (foto) => avisar(lista(foto).sort((a, b) => milis(a.fechas.entrega) - milis(b.fechas.entrega))), fallo);
+  return onSnapshot(consulta, (foto) => avisar(vigentes(foto).sort((a, b) => milis(a.fechas.entrega) - milis(b.fechas.entrega))), fallo);
 }
 
 export const evento = (estadoAnterior, estadoNuevo, fecha, nota = '') => ({ estadoAnterior, estadoNuevo, fecha, nota });

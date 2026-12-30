@@ -4,6 +4,7 @@ import './estilos.css';
 import { hayConfiguracion } from './firebase.js';
 import { abrirTaller, alCambiarDatos, cerrarTaller } from './datos/taller.js';
 import { anotar, anotarError } from './datos/auditoria.js';
+import { vigilarCopias } from './datos/copias.js';
 import { alCambiarSesion, soltarPestania } from './sesion.js';
 import { h, ir } from './ui/dom.js';
 import { vacio } from './ui/piezas.js';
@@ -18,6 +19,7 @@ import { formularioPago } from './pantallas/pago.js';
 import { formularioService } from './pantallas/service.js';
 import { formularioTicket } from './pantallas/ticket.js';
 import { deudas } from './pantallas/deudas.js';
+import { pantallaRestaurar } from './pantallas/restaurar.js';
 import { auditoria } from './pantallas/auditoria.js';
 
 const RUTAS = {
@@ -36,6 +38,7 @@ const RUTAS = {
   ticket: formularioTicket,
   deudas,
   taller: formularioTaller,
+  restaurar: pantallaRestaurar,
   auditoria,
 };
 const MENU = { tablero: 'Taller', buscar: 'Buscar', deudas: 'Deudas', taller: 'Ajustes' };
@@ -131,6 +134,7 @@ if (hayConfiguracion) {
   addEventListener('unhandledrejection', (e) => anotarError('Error en la app', e.reason));
   addEventListener('hashchange', dibujarPantalla);
   alCambiarSesion(alEntrar);
+  vigilarCopias();
 } else {
   mostrar(faltaConfigurar());
 }

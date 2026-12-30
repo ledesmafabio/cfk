@@ -64,7 +64,7 @@ En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions
 - `src/logica/`: cálculos y reglas del taller, sin pantalla ni base de datos. Todo con tests.
 - `src/datos/`: lectura y escritura en Firestore.
 - `src/pantallas/` y `src/ui/`: la interfaz.
-- `src/sesion.js`: el login y la salida, que borra los datos del dispositivo, con ventana de Google en la web y con las cuentas del celular en el APK.
+- `src/sesion.js`: el login y la salida, que borra los datos del dispositivo menos las copias de seguridad, con ventana de Google en la web y con las cuentas del celular en el APK.
 
 ## APK para Android
 

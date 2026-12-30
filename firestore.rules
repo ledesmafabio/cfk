@@ -16,11 +16,20 @@ service cloud.firestore {
         get(/databases/$(db)/documents/talleres/$(t)).data.duenioUid == request.auth.uid;
     }
 
+    // La app pone `restaurando` con la hora del servidor al empezar a restaurar una copia y lo saca al terminar.
+    // Mientras está, y como mucho una hora, se puede eliminar y corregir lo que normalmente queda fijo.
+    function restaurando(t) {
+      return request.time < get(/databases/$(db)/documents/talleres/$(t)).data.get('restaurando', timestamp.value(0)) + duration.value(1, 'h');
+    }
+
     // Validación de lo que se guarda. Los límites son amplios: frenan datos rotos, no el trabajo del taller.
     function nuevo() { return request.resource.data; }
     function soloCambia(campos) {
       return resource != null && nuevo().diff(resource.data).affectedKeys().hasOnly(campos);
     }
+    // Nada se borra de la base: se marca con la fecha en `eliminado`. Por eso ninguna regla de datos del taller permite delete.
+    function soloElimina() { return soloCambia(['eliminado']) && nuevo().eliminado is timestamp; }
+    function sinEliminar() { return nuevo().get('eliminado', null) == null; }
     function texto(valor, largo) { return valor is string && valor.size() <= largo; }
     function entero(valor, tope) { return valor == null || (valor is int && valor >= 0 && valor <= tope); }
     function plata(valor) { return valor is int && valor >= 0 && valor <= 1000000000000000; }
@@ -59,10 +68,12 @@ service cloud.firestore {
           && entero(nuevo().get('plazoGarantiaDias', 0), 100000)
           && entero(nuevo().get('intervaloAceiteKm', 0), 1000000000)
           && entero(nuevo().get('entregasAviso', 0), 1000000000)
-          && entero(nuevo().get('contadorOrdenes', 0), 1000000000);
+          && entero(nuevo().get('contadorOrdenes', 0), 1000000000)
+          && nuevo().get('frecuenciaCopia', 'semanal') in ['nunca', 'diaria', 'semanal', 'mensual'];
       }
       allow create: if estaAutorizado()
         && nuevo().duenioUid == request.auth.uid
+        && nuevo().get('restaurando', null) == null
         && tallerValido();
       allow read: if estaAutorizado()
         && resource.data.duenioUid == request.auth.uid;
@@ -70,35 +81,40 @@ service cloud.firestore {
       allow update: if estaAutorizado()
         && resource.data.duenioUid == request.auth.uid
         && nuevo().duenioUid == resource.data.duenioUid
+        && nuevo().get('restaurando', null) in [null, request.time, resource.data.get('restaurando', null)]
         && tallerValido();
 
       match /clientes/{c} {
         allow read: if esDuenio(t);
         allow create, update: if esDuenio(t)
-          && texto(nuevo().nombre, 500) && nuevo().nombre != ''
-          && texto(nuevo().get('telefonoWhatsApp', ''), 30)
-          && texto(nuevo().get('notas', ''), 5000);
+          && (sinEliminar() || restaurando(t))
+          && (soloElimina() || (
+            texto(nuevo().nombre, 500) && nuevo().nombre != ''
+            && texto(nuevo().get('telefonoWhatsApp', ''), 30)
+            && texto(nuevo().get('notas', ''), 5000)));
       }
 
       match /autos/{patente} {
-        allow read, delete: if esDuenio(t);
+        allow read: if esDuenio(t);
         allow create, update: if esDuenio(t)
-          && nuevo().patente == patente
-          && texto(nuevo().get('marca', ''), 500)
-          && texto(nuevo().get('modelo', ''), 500)
-          && entero(nuevo().get('anio', null), 9999)
-          && entero(nuevo().get('kmUltimo', null), 1000000000)
-          && entero(nuevo().get('proximoCambioKm', null), 2000000000);
+          && (soloElimina() || (
+            nuevo().patente == patente
+            && texto(nuevo().get('marca', ''), 500)
+            && texto(nuevo().get('modelo', ''), 500)
+            && entero(nuevo().get('anio', null), 9999)
+            && entero(nuevo().get('kmUltimo', null), 1000000000)
+            && entero(nuevo().get('proximoCambioKm', null), 2000000000)));
       }
 
       match /ordenes/{o} {
         allow read: if esDuenio(t);
         allow create, update: if esDuenio(t)
-          && (soloCambia(['autoId', 'patente']) || (
-            esEstado(nuevo().estado)
+          && (soloCambia(['autoId', 'patente']) || (restaurando(t) && soloElimina()) || (
+            (sinEliminar() || restaurando(t))
+            && esEstado(nuevo().estado)
             && nuevo().tipo in ['reparacion', 'service']
             && entero(nuevo().numero, 1000000000)
-            && (resource == null || nuevo().numero == resource.data.numero)
+            && (resource == null || restaurando(t) || nuevo().numero == resource.data.numero)
             && nuevo().estadoCobro in ['pendiente', 'parcial', 'saldado']
             && nuevo().totales.total is int
             && nuevo().totales.pagado is int
@@ -112,9 +128,9 @@ service cloud.firestore {
             && entero(nuevo().get('estimacionDias', null), 100000)));
 
         match /items/{i} {
-          allow read, delete: if esDuenio(t);
+          allow read: if esDuenio(t);
           allow create, update: if esDuenio(t)
-            && (soloCambia(['ticketId', 'presupuestoId']) || (
+            && (soloCambia(['ticketId', 'presupuestoId', 'eliminado']) || (
               nuevo().tipo in ['manoObra', 'repuesto', 'insumo', 'tercero', 'revision']
               && texto(nuevo().descripcion, 500)
               && plata(nuevo().precio)
@@ -123,9 +139,11 @@ service cloud.firestore {
               && nuevo().compradoPor in ['mecanico', 'cliente']));
         }
         match /pagos/{pg} {
-          allow read, delete: if esDuenio(t);
-          // Un pago no se corrige: se borra el último y se carga de nuevo.
-          allow create: if esDuenio(t)
+          allow read: if esDuenio(t);
+          // Un pago no se corrige: se elimina el último y se carga de nuevo.
+          allow update: if esDuenio(t) && soloElimina() && resource.data.get('eliminado', null) == null;
+          allow create, update: if esDuenio(t)
+            && (resource == null || restaurando(t))
             && plata(nuevo().monto) && nuevo().monto > 0
             && nuevo().medio in ['efectivo', 'transferencia']
             && nuevo().fecha is timestamp
@@ -134,7 +152,8 @@ service cloud.firestore {
             && texto(nuevo().get('nota', ''), 5000);
         }
         match /tickets/{tk} {
-          allow read, delete: if esDuenio(t);
+          allow read: if esDuenio(t);
+          allow update: if esDuenio(t) && soloElimina();
           allow create, update: if esDuenio(t)
             && texto(nuevo().comercio, 500)
             && texto(nuevo().get('numero', ''), 500)
@@ -145,19 +164,23 @@ service cloud.firestore {
         match /presupuestos/{p} {
           allow read: if esDuenio(t);
           // Lo que se le mandó al cliente queda fijo: después solo cambia la respuesta.
-          allow create: if esDuenio(t)
+          allow create, update: if esDuenio(t)
+            && ((resource == null && nuevo().estado == 'enviado') || restaurando(t))
             && nuevo().version is int
             && plata(nuevo().total)
             && nuevo().detalle is list
-            && nuevo().estado == 'enviado';
+            && nuevo().estado in ['borrador', 'enviado', 'aceptado', 'rechazado'];
+          allow update: if esDuenio(t) && restaurando(t) && soloElimina();
           allow update: if esDuenio(t)
             && soloCambia(['estado', 'respondidoEn'])
             && nuevo().estado in ['borrador', 'enviado', 'aceptado', 'rechazado'];
         }
         match /eventos/{e} {
           allow read: if esDuenio(t);
-          // El historial de estados no se cambia ni se borra.
-          allow create: if esDuenio(t)
+          // El historial de estados no se cambia ni se elimina.
+          allow update: if esDuenio(t) && restaurando(t) && soloElimina();
+          allow create, update: if esDuenio(t)
+            && (resource == null || restaurando(t))
             && esEstado(nuevo().estadoNuevo)
             && (nuevo().estadoAnterior == null || esEstado(nuevo().estadoAnterior))
             && nuevo().fecha is timestamp

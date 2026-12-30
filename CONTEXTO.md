@@ -37,6 +37,7 @@ Todo cuelga de `talleres/{t}`, salvo `autorizados` y `auditoria`. Montos en **ce
 | plazoGarantiaDias | number | 30 |
 | intervaloAceiteKm | number | 10000 |
 | entregasAviso | number | 4 (solo avisa, no limita) |
+| restaurando | Timestamp o null | solo mientras se restaura una copia |
 | contadorOrdenes | number | para el número correlativo de orden, se incrementa en transacción |
 
 ### `autorizados/{uid}`
@@ -110,7 +111,7 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 
 1. **Presupuesto:** se arma con los ítems, se congela en `detalle` al enviarlo y se manda por WhatsApp con un link `https://wa.me/<telefono>?text=<texto codificado>`. El mecánico marca `aceptado` o `rechazado` cuando el cliente contesta, con la fecha.
    - Si se cambia un ítem antes de la respuesta, se manda una versión nueva y la anterior queda `rechazado`.
-   - Al rechazar, los ítems de ese presupuesto se borran de la orden (quedan en `detalle`), salvo la revisión.
+   - Al rechazar, los ítems de ese presupuesto se eliminan de la orden (quedan en `detalle`), salvo la revisión.
    - Si se rechaza un presupuesto adicional, se puede seguir con lo ya acordado (vuelve a `enReparacion`) o devolver el auto.
 2. **Fallas nuevas:** las menores se agregan como ítems sin consultar. Las graves generan un presupuesto adicional (nueva versión).
 3. **Mano de obra:** precio por trabajo, sin horas ni tarifa.
@@ -128,8 +129,16 @@ Transiciones válidas (cada cambio crea un documento en `eventos`):
 10. **Patente:** se normaliza siempre antes de buscar o guardar. Se puede corregir: el auto pasa a un documento con la patente nueva y se actualizan `autoId` y `patente` en todas sus órdenes. Necesita conexión, y la patente nueva no puede estar cargada.
 11. **Datos de apertura:** se pueden corregir en cualquier estado. Si cambian los días estimados se recalcula `fechas.entregaEstimada`. El tipo no se cambia si ya hay un registro de service.
 12. **Último km del auto:** `kmUltimo` toma los km de cada orden (`kmIngreso`, `kmEgreso` y `service.km`, el mayor) si superan a los del auto. Solo baja cuando se corrige la misma orden de la que había salido. Si se cargan menos km que los del auto, la app avisa y deja guardar.
-13. **Cerrar sesión:** borra del dispositivo los datos del taller. Si hay cambios sin subir, la app avisa y no sale.
-14. **Copia de seguridad:** un archivo JSON con todo lo del taller, que se baja desde Ajustes. Restaurarla se hace a mano.
+13. **Cerrar sesión:** borra del dispositivo los datos del taller, menos las copias automáticas. Si hay cambios sin subir, la app avisa y no sale.
+14. **Copia de seguridad:** es para recuperarse si la base de datos falla o pierde datos. Tiene todo lo del taller, incluido lo eliminado. Hay dos formas:
+    - **Automática:** se guarda en el dispositivo (IndexedDB `cfk-copias`, aparte de la base de Firestore) cada día, semana o mes, según `frecuenciaCopia` del taller (`nunca` \| `diaria` \| `semanal` \| `mensual`; sin valor, semanal). Como no hay servidor, se hace cuando la app está abierta y con conexión. Quedan las últimas 10, y no se saca una vieja que tenga más órdenes que la última. No se borran al cerrar sesión, y cada cuenta ve solo las suyas. Se pierden si se desinstala la app o se borran sus datos.
+    - **Manual:** un archivo JSON que se baja desde Ajustes.
+
+    Se restaura desde Ajustes, con conexión, de dos maneras. Antes siempre se guarda en el dispositivo una copia de lo que hay:
+    - **Limpia:** el taller queda igual que en la copia y lo posterior se marca como eliminado.
+    - **Aditiva:** lo de la copia vuelve a sus valores y se conserva lo que se cargó después, con los totales rehechos. Una orden que cambió de estado o de presupuesto después de la copia queda como está.
+    - `contadorOrdenes` nunca vuelve atrás. Una copia de otra cuenta solo se puede restaurar limpia.
+15. **Eliminar:** nada se borra de la base de datos. Lo que se elimina en la app (ítems, pagos, tickets, la patente anterior de un auto, lo que saca una restauración) queda con la fecha en `eliminado`, y las pantallas y los totales no lo tienen en cuenta.
 
 ## 7. Reglas de seguridad de Firestore
 
@@ -139,7 +148,8 @@ Las reglas completas están en `firestore.rules`. En resumen:
 
 - **Acceso:** cada cuenta autorizada lee y escribe solo su taller.
 - **Validación:** se controla el tipo y el tamaño de lo que se guarda. Una colección que no figure en las reglas no se puede usar.
-- **Lo que no se borra:** órdenes, clientes, presupuestos y eventos. Los pagos no se corrigen: se borra el último y se carga de nuevo.
+- **Nada se borra:** ninguna regla permite borrar documentos, tampoco al restaurar. Ítems, pagos, tickets y autos se pueden marcar con `eliminado`.
+- **Historia fija:** órdenes, clientes, presupuestos y eventos no se eliminan. Los pagos no se corrigen: se elimina el último y se carga de nuevo. La excepción es una restauración: mientras `restaurando` tiene la hora de inicio, y como mucho una hora, se permite.
 - **`autorizados`:** cada cuenta ve solo su documento. La lista completa la ve el administrador (`admin: true`) y se cambia solo desde la consola.
 - **`auditoria`:** cada cuenta agrega registros propios. Solo los lee el administrador, y nadie los cambia ni los borra desde la app.
 

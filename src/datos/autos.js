@@ -2,7 +2,7 @@ import { doc, getDocsFromServer, query, where, writeBatch } from 'firebase/fires
 import { db } from '../firebase.js';
 import { normalizarPatente } from '../logica/patente.js';
 import { anotar } from './auditoria.js';
-import { datos, refColeccion, refDoc } from './taller.js';
+import { datos, eliminado, refColeccion, refDoc } from './taller.js';
 
 // Sin conexión, Firestore guarda en el teléfono y sincroniza después, pero la promesa recién se
 // cumple al llegar al servidor. Por eso las pantallas no esperan estas funciones para seguir.
@@ -27,13 +27,13 @@ export function guardarAuto(auto, clienteNuevo) {
     clienteId = ref.id;
   }
   anotar(datos.autos.has(patente) ? 'Editó un auto' : 'Cargó un auto');
-  lote.set(refDoc('autos', patente), { ...auto, patente, clienteId }, { merge: true });
+  lote.set(refDoc('autos', patente), { ...auto, patente, clienteId }, { merge: datos.autos.has(patente) });
   return { id: patente, guardado: lote.commit() };
 }
 
 /**
  * Corrige la patente junto con los demás datos. Como la patente es el id del auto, se crea el documento
- * nuevo, se borra el anterior y se cambian sus órdenes. Necesita conexión para encontrarlas todas.
+ * nuevo, se marca eliminado el anterior y se cambian sus órdenes. Necesita conexión para encontrarlas todas.
  */
 export async function cambiarPatente(patenteAnterior, auto, clienteNuevo) {
   const patente = normalizarPatente(auto.patente);
@@ -47,7 +47,7 @@ export async function cambiarPatente(patenteAnterior, auto, clienteNuevo) {
     clienteId = ref.id;
   }
   lote.set(refDoc('autos', patente), { ...anterior, ...auto, patente, clienteId });
-  lote.delete(refDoc('autos', patenteAnterior));
+  lote.update(refDoc('autos', patenteAnterior), eliminado());
   ordenes.forEach((o) => lote.update(o.ref, { autoId: patente, patente }));
   await lote.commit();
   anotar('Cambió una patente');

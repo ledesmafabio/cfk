@@ -1,5 +1,12 @@
 import { esApk } from './firebase.js';
 
+/** cfk-copia-2026-12-30.json, con la fecha del dispositivo. */
+export function nombreDeCopia() {
+  const hoy = new Date();
+  const dia = [hoy.getFullYear(), hoy.getMonth() + 1, hoy.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  return `cfk-copia-${dia}.json`;
+}
+
 /** En la web baja el archivo. En el APK no hay descargas: se abre el menú de compartir de Android. */
 export async function entregarArchivo(nombre, contenido) {
   if (esApk) {

@@ -23,6 +23,10 @@ const ORDEN = {
 const TICKET = { proveedorId: null, comercio: 'El Tano', numero: '', fecha: Timestamp.now(), importe: 100, compradoPor: 'mecanico' };
 const PRESUPUESTO = { version: 1, total: 100, detalle: [], estado: 'enviado', enviadoEn: Timestamp.now(), respondidoEn: null, canal: 'whatsapp' };
 const EVENTO = { estadoAnterior: null, estadoNuevo: 'ingresado', fecha: Timestamp.now(), nota: '' };
+const TODO = [
+  'clientes/c1', 'autos/AB123CD', 'ordenes/o1', 'ordenes/o1/items/i1', 'ordenes/o1/pagos/p1', 'ordenes/o1/tickets/t1',
+  'ordenes/o1/eventos/e1', 'ordenes/o1/presupuestos/pr1',
+];
 const registro = (uid) => ({
   uid, accion: 'Borró el último pago', orden: 12, error: null, version: 'abc1234', plataforma: 'web', fecha: Timestamp.now(), recibido: serverTimestamp(),
 });
@@ -60,7 +64,7 @@ describe('dueño autorizado', () => {
     await assertSucceeds(updateDoc(doc(db, 'talleres/duenio'), { nombre: 'Otro' }));
     await assertSucceeds(getDocs(collection(db, 'talleres/duenio/autos')));
     await assertSucceeds(setDoc(doc(db, 'talleres/duenio/ordenes/o1/pagos/p2'), PAGO));
-    await assertSucceeds(deleteDoc(doc(db, 'talleres/duenio/ordenes/o1/pagos/p1')));
+    await assertSucceeds(updateDoc(doc(db, 'talleres/duenio/ordenes/o1/pagos/p1'), { eliminado: Timestamp.now() }));
   });
   it('encuentra su taller, y si es nuevo lo crea', async () => {
     await assertSucceeds(getDocs(miTaller(como('duenio'), 'duenio')));
@@ -187,7 +191,69 @@ describe('validación de datos', () => {
     await assertSucceeds(updateDoc(ruta('ordenes/o1/presupuestos/pr1'), { estado: 'aceptado', respondidoEn: Timestamp.now() }));
     await assertFails(updateDoc(ruta('ordenes/o1'), { numero: 9 }));
   });
-  it('la historia no se borra', async () => {
-    for (const r of ['ordenes/o1', 'ordenes/o1/eventos/e1', 'ordenes/o1/presupuestos/pr1']) await assertFails(deleteDoc(ruta(r)));
+  it('nada se borra de la base', async () => {
+    await setDoc(ruta('clientes/c1'), { nombre: 'Ana' });
+    await setDoc(ruta('ordenes/o1/tickets/t1'), TICKET);
+    for (const r of TODO) await assertFails(deleteDoc(ruta(r)));
+  });
+  it('los ítems, pagos, tickets y autos se marcan como eliminados, y la historia no', async () => {
+    await setDoc(ruta('clientes/c1'), { nombre: 'Ana' });
+    await setDoc(ruta('ordenes/o1/tickets/t1'), TICKET);
+    const marcar = (r, eliminado = Timestamp.now()) => updateDoc(ruta(r), { eliminado });
+    await assertFails(marcar('ordenes/o1/pagos/p1', 'ayer'));
+    for (const r of ['ordenes/o1/items/i1', 'ordenes/o1/pagos/p1', 'ordenes/o1/tickets/t1', 'autos/AB123CD']) await assertSucceeds(marcar(r));
+    for (const r of ['clientes/c1', 'ordenes/o1', 'ordenes/o1/eventos/e1', 'ordenes/o1/presupuestos/pr1']) await assertFails(marcar(r));
+    // Un pago eliminado no se recupera, salvo restaurando.
+    await assertFails(updateDoc(ruta('ordenes/o1/pagos/p1'), { eliminado: null }));
+    await assertFails(marcar('ordenes/o1/pagos/p1'));
+  });
+  it('la frecuencia de las copias es una de la lista', async () => {
+    await assertSucceeds(updateDoc(doc(como('duenio'), 'talleres/duenio'), { frecuenciaCopia: 'diaria' }));
+    await assertFails(updateDoc(doc(como('duenio'), 'talleres/duenio'), { frecuenciaCopia: 'siempre' }));
+  });
+});
+
+describe('restaurar una copia', () => {
+  const ruta = (r) => doc(como('duenio'), `talleres/duenio${r}`);
+  const HISTORIA = ['/ordenes/o1/eventos/e1', '/ordenes/o1/presupuestos/pr1', '/ordenes/o1/pagos/p1', '/ordenes/o1'];
+  it('mientras dura deja corregir y marcar la historia, pero no borrarla', async () => {
+    await assertSucceeds(updateDoc(ruta(''), { restaurando: serverTimestamp() }));
+    await assertSucceeds(setDoc(ruta('/ordenes/o1/pagos/p1'), { ...PAGO, monto: 5 }));
+    await assertSucceeds(setDoc(ruta('/ordenes/o1/eventos/e1'), { ...EVENTO, estadoNuevo: 'consulta' }));
+    await assertSucceeds(setDoc(ruta('/ordenes/o1/presupuestos/pr2'), { ...PRESUPUESTO, estado: 'aceptado' }));
+    await assertFails(setDoc(ruta('/ordenes/o1/pagos/p1'), { ...PAGO, monto: -5 }));
+    await assertSucceeds(updateDoc(ruta(''), { nombre: 'Otro' }));
+    for (const r of HISTORIA) {
+      await assertFails(deleteDoc(ruta(r)));
+      await assertSucceeds(updateDoc(ruta(r), { eliminado: Timestamp.now() }));
+    }
+    await assertFails(updateDoc(doc(como('otro'), 'talleres/duenio/autos/AB123CD'), { eliminado: Timestamp.now() }));
+  });
+  it('al terminar vuelve a quedar fija', async () => {
+    await assertSucceeds(updateDoc(ruta(''), { restaurando: serverTimestamp() }));
+    await assertSucceeds(updateDoc(ruta(''), { restaurando: null }));
+    await assertFails(updateDoc(ruta('/ordenes/o1/eventos/e1'), { eliminado: Timestamp.now() }));
+    await assertFails(setDoc(ruta('/ordenes/o1/pagos/p1'), { ...PAGO, monto: 5 }));
+  });
+  it('vence en una hora y no se puede poner otra fecha', async () => {
+    await assertFails(updateDoc(ruta(''), { restaurando: Timestamp.fromMillis(Date.now() + 86_400_000) }));
+    await entorno.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'talleres/duenio'), { restaurando: Timestamp.fromMillis(Date.now() - 3_700_000) }));
+    await assertFails(updateDoc(ruta('/ordenes/o1'), { eliminado: Timestamp.now() }));
+  });
+  it('arregla un taller y una orden dañados', async () => {
+    await entorno.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), 'talleres/duenio'), { duenioUid: 'duenio', nombre: 5 });
+      await setDoc(doc(c.firestore(), 'talleres/duenio/ordenes/o1'), { estado: 5 });
+    });
+    await assertFails(updateDoc(ruta(''), { restaurando: serverTimestamp() }));
+    await assertSucceeds(updateDoc(ruta(''), { nombre: 'CFK', restaurando: serverTimestamp() }));
+    await assertSucceeds(setDoc(ruta('/ordenes/o1'), ORDEN));
+  });
+  it('acepta un lote de 100 cambios', async () => {
+    const db = como('duenio');
+    await updateDoc(ruta(''), { restaurando: serverTimestamp() });
+    const lote = writeBatch(db);
+    for (let i = 0; i < 100; i += 1) lote.set(doc(db, `talleres/duenio/ordenes/x${i}`), { ...ORDEN, numero: i });
+    await assertSucceeds(lote.commit());
   });
 });

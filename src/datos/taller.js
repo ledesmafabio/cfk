@@ -3,6 +3,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { ESTADOS_ACTIVOS } from '../logica/estados.js';
+import { anotar } from './auditoria.js';
 
 /**
  * Datos del taller en memoria, siempre al día. Son pocos (1 o 2 autos por semana),
@@ -71,4 +72,7 @@ function seguir(referencia, aplicar) {
   });
 }
 
-export const guardarTaller = (cambios) => updateDoc(refTaller(), cambios);
+export function guardarTaller(cambios) {
+  anotar('Editó los datos del taller');
+  return updateDoc(refTaller(), cambios);
+}

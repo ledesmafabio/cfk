@@ -1,4 +1,5 @@
 import { datos } from '../datos/taller.js';
+import { anotarError } from '../datos/auditoria.js';
 import { nombreAuto } from '../datos/autos.js';
 import { deshacerCambio, seguirDetalle } from '../datos/detalle.js';
 import { cambiarEstado, corregirOrden, crearOrden } from '../datos/ordenes.js';
@@ -78,7 +79,7 @@ export function ordenNueva({ params: [patente] }) {
       });
       location.replace(`#/orden/${id}`); // "atrás" no vuelve al formulario ya enviado
     } catch (error) {
-      console.error(error);
+      anotarError('No se pudo abrir la orden', error);
       avisar(`No se pudo abrir la orden (${error.code ?? error.message}).`, 'error');
       boton.disabled = false;
     }
@@ -133,7 +134,7 @@ export function fichaOrden({ params: [id], vivo, alSalir }) {
   let refrescar = () => {};
   // Lo que se está escribiendo o eligiendo, para no perderlo si la pantalla se vuelve a dibujar.
   const borrador = { elegidos: new Map() };
-  alSalir(seguirDetalle(id, (d) => { detalle = d; refrescar(); }, (e) => { console.error(e); detalle = null; refrescar(); }));
+  alSalir(seguirDetalle(id, (d) => { detalle = d; refrescar(); }, (e) => { anotarError('No se pudo cargar', e); detalle = null; refrescar(); }));
 
   return vivo((volverADibujar) => {
     refrescar = volverADibujar;

@@ -1,3 +1,5 @@
+import { anotarError } from '../datos/auditoria.js';
+
 /**
  * Crea un elemento: h('button', { class: 'boton', onclick: guardar }, 'Guardar').
  * Los textos se agregan siempre como texto, nunca como HTML, así lo que se carga no puede inyectar código.
@@ -27,7 +29,7 @@ export function avisar(texto, tipo = 'info') {
 /** Muestra el error de un guardado que se dejó corriendo de fondo. */
 export function vigilar(promesa) {
   promesa.catch((error) => {
-    console.error(error);
+    anotarError('No se pudo guardar', error);
     avisar(`No se pudo guardar (${error.code ?? error.message}).`, 'error');
   });
 }

@@ -2,30 +2,167 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     // Cuentas que pueden usar la app. Se cargan a mano en la consola de Firebase:
-    // un documento por cuenta, con su UID como id.
+    // un documento por cuenta, con su UID como id. Con `admin: true` ve la auditoría.
     function estaAutorizado() {
       return request.auth != null &&
         exists(/databases/$(db)/documents/autorizados/$(request.auth.uid));
+    }
+    function esAdmin() {
+      return estaAutorizado() &&
+        get(/databases/$(db)/documents/autorizados/$(request.auth.uid)).data.get('admin', false) == true;
     }
     function esDuenio(t) {
       return estaAutorizado() &&
         get(/databases/$(db)/documents/talleres/$(t)).data.duenioUid == request.auth.uid;
     }
-    // Nadie lee ni cambia la lista desde la app.
-    match /autorizados/{uid} {
-      allow read, write: if false;
+
+    // Validación de lo que se guarda. Los límites son amplios: frenan datos rotos, no el trabajo del taller.
+    function nuevo() { return request.resource.data; }
+    function soloCambia(campos) {
+      return resource != null && nuevo().diff(resource.data).affectedKeys().hasOnly(campos);
     }
-    match /talleres/{t} {
+    function texto(valor, largo) { return valor is string && valor.size() <= largo; }
+    function entero(valor, tope) { return valor == null || (valor is int && valor >= 0 && valor <= tope); }
+    function plata(valor) { return valor is int && valor >= 0 && valor <= 1000000000000000; }
+    function esEstado(valor) {
+      return valor in ['consulta', 'revisionInicial', 'ingresado', 'diagnosticado', 'presupuestoEnviado', 'enReparacion',
+        'esperandoRepuestos', 'listaParaRetirar', 'entregada', 'devueltaSinReparar'];
+    }
+
+    // Cada cuenta ve solo si está en la lista. La lista completa la ve el administrador, y nadie la cambia desde la app.
+    match /autorizados/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow read: if esAdmin();
+      allow write: if false;
+    }
+
+    // Registro de lo que se hizo, sin datos de clientes. Solo se agrega: nadie lo cambia ni lo borra desde la app.
+    match /auditoria/{a} {
+      allow read: if esAdmin();
       allow create: if estaAutorizado()
-        && request.resource.data.duenioUid == request.auth.uid;
+        && nuevo().keys().hasOnly(['uid', 'accion', 'orden', 'error', 'version', 'plataforma', 'fecha', 'recibido'])
+        && nuevo().uid == request.auth.uid
+        && nuevo().recibido == request.time
+        && nuevo().fecha is timestamp
+        && texto(nuevo().accion, 100)
+        && entero(nuevo().orden, 1000000000)
+        && (nuevo().error == null || texto(nuevo().error, 300))
+        && texto(nuevo().version, 40)
+        && nuevo().plataforma in ['web', 'apk'];
+    }
+
+    match /talleres/{t} {
+      function tallerValido() {
+        return texto(nuevo().get('nombre', ''), 500)
+          && texto(nuevo().get('telefono', ''), 500)
+          && texto(nuevo().get('direccion', ''), 500)
+          && entero(nuevo().get('plazoGarantiaDias', 0), 100000)
+          && entero(nuevo().get('intervaloAceiteKm', 0), 1000000000)
+          && entero(nuevo().get('entregasAviso', 0), 1000000000)
+          && entero(nuevo().get('contadorOrdenes', 0), 1000000000);
+      }
+      allow create: if estaAutorizado()
+        && nuevo().duenioUid == request.auth.uid
+        && tallerValido();
       allow read: if estaAutorizado()
         && resource.data.duenioUid == request.auth.uid;
       // El dueño no se puede cambiar y el taller no se borra desde la app.
       allow update: if estaAutorizado()
         && resource.data.duenioUid == request.auth.uid
-        && request.resource.data.duenioUid == resource.data.duenioUid;
-      match /{coleccion}/{document=**} {
-        allow read, write: if esDuenio(t);
+        && nuevo().duenioUid == resource.data.duenioUid
+        && tallerValido();
+
+      match /clientes/{c} {
+        allow read: if esDuenio(t);
+        allow create, update: if esDuenio(t)
+          && texto(nuevo().nombre, 500) && nuevo().nombre != ''
+          && texto(nuevo().get('telefonoWhatsApp', ''), 30)
+          && texto(nuevo().get('notas', ''), 5000);
+      }
+
+      match /autos/{patente} {
+        allow read, delete: if esDuenio(t);
+        allow create, update: if esDuenio(t)
+          && nuevo().patente == patente
+          && texto(nuevo().get('marca', ''), 500)
+          && texto(nuevo().get('modelo', ''), 500)
+          && entero(nuevo().get('anio', null), 9999)
+          && entero(nuevo().get('kmUltimo', null), 1000000000)
+          && entero(nuevo().get('proximoCambioKm', null), 2000000000);
+      }
+
+      match /ordenes/{o} {
+        allow read: if esDuenio(t);
+        allow create, update: if esDuenio(t)
+          && (soloCambia(['autoId', 'patente']) || (
+            esEstado(nuevo().estado)
+            && nuevo().tipo in ['reparacion', 'service']
+            && entero(nuevo().numero, 1000000000)
+            && (resource == null || nuevo().numero == resource.data.numero)
+            && nuevo().estadoCobro in ['pendiente', 'parcial', 'saldado']
+            && nuevo().totales.total is int
+            && nuevo().totales.pagado is int
+            && nuevo().totales.saldo is int
+            && nuevo().fechas is map
+            && texto(nuevo().get('descripcionCliente', ''), 5000)
+            && texto(nuevo().get('diagnosticoInicial', ''), 5000)
+            && texto(nuevo().get('observacionesIngreso', ''), 5000)
+            && entero(nuevo().get('kmIngreso', null), 1000000000)
+            && entero(nuevo().get('kmEgreso', null), 1000000000)
+            && entero(nuevo().get('estimacionDias', null), 100000)));
+
+        match /items/{i} {
+          allow read, delete: if esDuenio(t);
+          allow create, update: if esDuenio(t)
+            && (soloCambia(['ticketId', 'presupuestoId']) || (
+              nuevo().tipo in ['manoObra', 'repuesto', 'insumo', 'tercero', 'revision']
+              && texto(nuevo().descripcion, 500)
+              && plata(nuevo().precio)
+              && nuevo().cantidad is number && nuevo().cantidad > 0
+              && plata(nuevo().get('costoEnvio', 0))
+              && nuevo().compradoPor in ['mecanico', 'cliente']));
+        }
+        match /pagos/{pg} {
+          allow read, delete: if esDuenio(t);
+          // Un pago no se corrige: se borra el último y se carga de nuevo.
+          allow create: if esDuenio(t)
+            && plata(nuevo().monto) && nuevo().monto > 0
+            && nuevo().medio in ['efectivo', 'transferencia']
+            && nuevo().fecha is timestamp
+            && nuevo().numeroEntrega is int
+            && nuevo().saldoDespues is int
+            && texto(nuevo().get('nota', ''), 5000);
+        }
+        match /tickets/{tk} {
+          allow read, delete: if esDuenio(t);
+          allow create, update: if esDuenio(t)
+            && texto(nuevo().comercio, 500)
+            && texto(nuevo().get('numero', ''), 500)
+            && plata(nuevo().importe)
+            && nuevo().fecha is timestamp
+            && nuevo().compradoPor in ['mecanico', 'cliente'];
+        }
+        match /presupuestos/{p} {
+          allow read: if esDuenio(t);
+          // Lo que se le mandó al cliente queda fijo: después solo cambia la respuesta.
+          allow create: if esDuenio(t)
+            && nuevo().version is int
+            && plata(nuevo().total)
+            && nuevo().detalle is list
+            && nuevo().estado == 'enviado';
+          allow update: if esDuenio(t)
+            && soloCambia(['estado', 'respondidoEn'])
+            && nuevo().estado in ['borrador', 'enviado', 'aceptado', 'rechazado'];
+        }
+        match /eventos/{e} {
+          allow read: if esDuenio(t);
+          // El historial de estados no se cambia ni se borra.
+          allow create: if esDuenio(t)
+            && esEstado(nuevo().estadoNuevo)
+            && (nuevo().estadoAnterior == null || esEstado(nuevo().estadoAnterior))
+            && nuevo().fecha is timestamp
+            && texto(nuevo().get('nota', ''), 5000);
+        }
       }
     }
   }

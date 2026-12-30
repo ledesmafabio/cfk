@@ -2,7 +2,8 @@ import { collection, doc, onSnapshot, Timestamp, updateDoc, writeBatch } from 'f
 import { db } from '../firebase.js';
 import { calcularEstadoCobro, calcularTotales } from '../logica/totales.js';
 import { congelar, itemsPendientes, totalDe, ultimoPresupuesto } from '../logica/presupuesto.js';
-import { cambioParaDeshacer, DESHECHO, ESTADOS_FINALES } from '../logica/estados.js';
+import { cambioParaDeshacer, DESHECHO, ESTADOS, ESTADOS_FINALES } from '../logica/estados.js';
+import { anotar, anotarError } from './auditoria.js';
 import { anotarCambioEstado, anotarKm, evento } from './ordenes.js';
 import { refDoc } from './taller.js';
 
@@ -28,7 +29,7 @@ export function seguirDetalle(ordenId, avisar, fallo) {
     if (partes.orden === null) avisar(null);
     else if (['orden', ...SUBCOLECCIONES].every((n) => partes[n])) {
       if (cambio) avisar({ ...partes });
-      if (Object.values(alDia).every(Boolean)) corregirTotales(partes).catch(console.error);
+      if (Object.values(alDia).every(Boolean)) corregirTotales(partes).catch((e) => anotarError('Corregir totales', e));
     }
   };
   const opciones = { includeMetadataChanges: true };
@@ -69,6 +70,7 @@ export function guardarItem({ orden, items, pagos }, { id, ...item }) {
   const ref = id ? doc(refOrden(orden.id), 'items', id) : doc(collection(refOrden(orden.id), 'items'));
   lote.set(ref, item);
   lote.update(refOrden(orden.id), camposDeCobro([...items.filter((i) => i.id !== id), item], pagos));
+  anotar(id ? 'Editó un ítem' : 'Agregó un ítem', { orden });
   return lote.commit();
 }
 
@@ -76,6 +78,7 @@ export function borrarItem({ orden, items, pagos }, id) {
   const lote = writeBatch(db);
   lote.delete(doc(refOrden(orden.id), 'items', id));
   lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => i.id !== id), pagos));
+  anotar('Borró un ítem', { orden });
   return lote.commit();
 }
 
@@ -88,6 +91,7 @@ export function guardarPago({ orden, items, pagos }, { monto, medio, fecha, nota
     monto, medio, nota, fecha: Timestamp.fromDate(fecha), numeroEntrega: todos.length, saldoDespues: campos.totales.saldo,
   });
   lote.update(refOrden(orden.id), campos);
+  anotar('Registró un pago', { orden });
   return lote.commit();
 }
 
@@ -96,6 +100,7 @@ export function borrarUltimoPago({ orden, items, pagos }) {
   const lote = writeBatch(db);
   lote.delete(doc(refOrden(orden.id), 'pagos', pagos.at(-1).id));
   lote.update(refOrden(orden.id), camposDeCobro(items, pagos.slice(0, -1)));
+  anotar('Borró el último pago', { orden });
   return lote.commit();
 }
 
@@ -126,6 +131,7 @@ export function registrarPresupuesto({ orden, items, presupuestos }, elegidos) {
     lote.update(doc(refOrden(orden.id), 'items', item.id), { presupuestoId: ids.has(item.id) ? ref.id : null });
   }
   if (orden.estado !== 'presupuestoEnviado') anotarCambioEstado(lote, orden, 'presupuestoEnviado');
+  anotar('Envió un presupuesto', { orden });
   return lote.commit();
 }
 
@@ -144,6 +150,7 @@ export function responderPresupuesto({ orden, items, pagos }, presupuesto, { ace
     lote.update(refOrden(orden.id), camposDeCobro(items.filter((i) => !salen.includes(i)), pagos));
   }
   anotarCambioEstado(lote, orden, estadoNuevo);
+  anotar(`Presupuesto ${aceptado ? 'aceptado' : 'rechazado'}, pasó a ${ESTADOS[estadoNuevo].toLowerCase()}`, { orden });
   return lote.commit();
 }
 
@@ -157,6 +164,7 @@ export function guardarTicket({ orden, items }, { id, fecha, ...ticket }, itemId
     const ticketId = itemIds.includes(item.id) ? ref.id : null;
     if (ticketId || item.ticketId === ref.id) lote.update(doc(refOrden(orden.id), 'items', item.id), { ticketId });
   }
+  anotar(id ? 'Editó un ticket' : 'Agregó un ticket', { orden });
   return lote.commit();
 }
 
@@ -164,6 +172,7 @@ export function borrarTicket({ orden, items }, id) {
   const lote = writeBatch(db);
   lote.delete(doc(refOrden(orden.id), 'tickets', id));
   items.filter((i) => i.ticketId === id).forEach((i) => lote.update(doc(refOrden(orden.id), 'items', i.id), { ticketId: null }));
+  anotar('Borró un ticket', { orden });
   return lote.commit();
 }
 
@@ -172,6 +181,7 @@ export function guardarService(orden, { fecha, ...service }) {
   const lote = writeBatch(db);
   lote.update(refOrden(orden.id), { service: { ...service, fecha: Timestamp.fromDate(fecha) } });
   lote.update(refDoc('autos', orden.autoId), { kmUltimo: service.km, proximoCambioKm: service.kmProximoCambio });
+  anotar('Guardó el registro de service', { orden });
   return lote.commit();
 }
 
@@ -205,5 +215,6 @@ export function deshacerCambio({ orden, items, pagos, presupuestos, eventos }) {
 
   lote.update(refOrden(orden.id), cambios);
   lote.set(doc(collection(refOrden(orden.id), 'eventos')), evento(estadoNuevo, estadoAnterior, Timestamp.now(), DESHECHO));
+  anotar(`Deshizo un cambio, volvió a ${ESTADOS[estadoAnterior].toLowerCase()}`, { orden });
   return lote.commit();
 }

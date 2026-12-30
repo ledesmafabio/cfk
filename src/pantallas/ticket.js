@@ -3,7 +3,7 @@ import { leerPesos, mostrarPesos, pesosEditables } from '../logica/dinero.js';
 import { ESTADOS_FINALES } from '../logica/estados.js';
 import { importeItem } from '../logica/totales.js';
 import { h, ir, vigilar } from '../ui/dom.js';
-import { botonConfirmar, campo, campoFecha, casilla, elegir, encabezado, leerFecha, marcarError, mostrarFecha, vacio } from '../ui/piezas.js';
+import { botonConfirmar, campo, campoFecha, camposPlata, casilla, elegir, encabezado, leerFecha, marcarError, mostrarFecha, vacio } from '../ui/piezas.js';
 import { formularioDeOrden } from './formulario-orden.js';
 
 const seCompra = (item) => ['repuesto', 'insumo', 'tercero'].includes(item.tipo);
@@ -63,7 +63,7 @@ export function formularioTicket(contexto) {
 
     const formulario = h('form', { novalidate: true, onsubmit: guardar, oninput: comparar },
       campo('comercio', 'Comercio', { value: ticket.comercio, autocapitalize: 'words' }),
-      campo('importe', 'Importe', { value: pesosEditables(ticket.importe), inputmode: 'decimal' }),
+      campo('importe', 'Importe', { value: pesosEditables(ticket.importe), ...camposPlata }),
       comprables.length > 0 && h('fieldset', { class: 'marcas' }, h('legend', {}, '¿Qué incluye?'),
         comprables.map((i) => casilla(i.descripcion, { value: i.id, checked: Boolean(ticketId) && i.ticketId === ticketId }))),
       diferencia,

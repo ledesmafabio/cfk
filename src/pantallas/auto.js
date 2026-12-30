@@ -1,4 +1,5 @@
 import { datos } from '../datos/taller.js';
+import { anotarError } from '../datos/auditoria.js';
 import { nombreAuto } from '../datos/autos.js';
 import { seguirHistorial } from '../datos/ordenes.js';
 import { estaEnGarantia } from '../logica/garantia.js';
@@ -10,7 +11,7 @@ export function fichaAuto({ params: [patente], vivo, alSalir }) {
   let historial = null;
   let error = null;
   let refrescar = () => {};
-  alSalir(seguirHistorial(patente, (ordenes) => { historial = ordenes; refrescar(); }, (e) => { console.error(e); error = e; refrescar(); }));
+  alSalir(seguirHistorial(patente, (ordenes) => { historial = ordenes; refrescar(); }, (e) => { anotarError('No se pudo cargar', e); error = e; refrescar(); }));
 
   return vivo((volverADibujar) => {
     refrescar = volverADibujar;

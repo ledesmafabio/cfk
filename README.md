@@ -36,6 +36,14 @@ Solo entran las cuentas que están en la colección `autorizados` de Firestore:
 
 Para quitarle el acceso, borrá su documento.
 
+### Ver la auditoría
+
+En tu propio documento de `autorizados`, agregá un campo `admin` de tipo **boolean** con valor `true`. En **Ajustes** te aparece el botón **Auditoría**: qué se hizo, cuándo, con qué cuenta y qué errores hubo, sin datos de clientes. Las demás cuentas no la ven.
+
+### Orden para publicar un cambio de reglas
+
+Primero se publican las reglas en la consola y después se une el cambio a `main`. Así la app nueva nunca queda esperando un permiso que todavía no existe.
+
 ## Publicar
 
 En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions**. Después, cada push a `main` corre los tests y publica en `https://ledesmafabio.github.io/cfk/`.
@@ -56,7 +64,7 @@ En GitHub, **Settings → Pages → Source** tiene que estar en **GitHub Actions
 - `src/logica/`: cálculos y reglas del taller, sin pantalla ni base de datos. Todo con tests.
 - `src/datos/`: lectura y escritura en Firestore.
 - `src/pantallas/` y `src/ui/`: la interfaz.
-- `src/sesion.js`: el login, con ventana de Google en la web y con las cuentas del celular en el APK.
+- `src/sesion.js`: el login y la salida, que borra los datos del dispositivo, con ventana de Google en la web y con las cuentas del celular en el APK.
 
 ## APK para Android
 

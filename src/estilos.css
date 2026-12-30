@@ -48,7 +48,7 @@ a { color: inherit; }
 .items { display: grid; }
 .item { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; min-height: 56px; align-content: center; padding: 8px 0; border-bottom: 1px solid var(--panel-alto); text-decoration: none; }
 .item > * { min-width: 0; overflow-wrap: anywhere; }
-.item .tenue { grid-column: 1 / -1; }
+.item .tenue, .item .nota { grid-column: 1 / -1; }
 .importe { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .total { font: 700 1.3rem/1.2 var(--titulos); }
 .datos .total dt { color: var(--texto); }

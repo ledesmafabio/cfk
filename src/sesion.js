@@ -1,7 +1,8 @@
 import {
   GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut,
 } from 'firebase/auth';
-import { auth, esApk, esLocal } from './firebase.js';
+import { anotar } from './datos/auditoria.js';
+import { auth, borrarDatosLocales, cerrarBase, esApk, esLocal, todoSubido } from './firebase.js';
 
 // Todo el login vive acá. Dentro de una app de Android Google no permite el popup: el APK usa el login nativo.
 
@@ -23,7 +24,34 @@ async function entrarNativo() {
   return signInWithCredential(auth, GoogleAuthProvider.credential(credential.idToken));
 }
 
-export const salir = () => signOut(auth);
+let saliendo = false;
+
+/** Cierra la sesión y borra los datos del dispositivo. Falla con "sin-subir" si se perderían cambios. */
+export async function salir() {
+  if (!await todoSubido()) throw new Error('sin-subir');
+  if (navigator.onLine) {
+    anotar('Cerró la sesión');
+    await todoSubido(3000);
+  }
+  saliendo = true;
+  try {
+    await signOut(auth);
+    await borrarDatosLocales();
+  } catch (error) {
+    console.error(error);
+    if (auth.currentUser) { saliendo = false; throw error; }
+  }
+  recargar();
+}
+
+/** La sesión se cerró desde otra pestaña: se suelta la base para que esa pestaña pueda borrarla. */
+export async function soltarPestania() {
+  if (saliendo) return;
+  await cerrarBase();
+  recargar();
+}
+
+const recargar = () => location.replace(location.pathname);
 export const alCambiarSesion = (avisar) => onAuthStateChanged(auth, async (usuario) => {
   if (esLocal && usuario) await autorizarEnSimulador(usuario.uid);
   avisar(usuario);
@@ -32,7 +60,8 @@ export const alCambiarSesion = (avisar) => onAuthStateChanged(auth, async (usuar
 /** Con Firebase simulado no hay consola: la cuenta de prueba se autoriza sola, como administrador. */
 function autorizarEnSimulador(uid) {
   const url = `http://127.0.0.1:8080/v1/projects/demo-taller-cfk/databases/(default)/documents/autorizados/${uid}`;
-  return fetch(url, { method: 'PATCH', headers: { Authorization: 'Bearer owner' }, body: '{"fields":{}}' }).catch(console.error);
+  const body = JSON.stringify({ fields: { nombre: { stringValue: 'Cuenta de prueba' }, admin: { booleanValue: true } } });
+  return fetch(url, { method: 'PATCH', headers: { Authorization: 'Bearer owner' }, body }).catch(console.error);
 }
 
 /** Texto para mostrar, o null si el mecánico cerró la ventana a propósito. */

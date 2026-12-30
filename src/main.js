@@ -3,7 +3,8 @@ import '@fontsource/rajdhani/latin-700.css';
 import './estilos.css';
 import { hayConfiguracion } from './firebase.js';
 import { abrirTaller, alCambiarDatos, cerrarTaller } from './datos/taller.js';
-import { alCambiarSesion } from './sesion.js';
+import { anotar, anotarError } from './datos/auditoria.js';
+import { alCambiarSesion, soltarPestania } from './sesion.js';
 import { h, ir } from './ui/dom.js';
 import { vacio } from './ui/piezas.js';
 import { faltaConfigurar, login, sinPermiso } from './pantallas/login.js';
@@ -17,6 +18,7 @@ import { formularioPago } from './pantallas/pago.js';
 import { formularioService } from './pantallas/service.js';
 import { formularioTicket } from './pantallas/ticket.js';
 import { deudas } from './pantallas/deudas.js';
+import { auditoria } from './pantallas/auditoria.js';
 
 const RUTAS = {
   tablero,
@@ -34,6 +36,7 @@ const RUTAS = {
   ticket: formularioTicket,
   deudas,
   taller: formularioTaller,
+  auditoria,
 };
 const MENU = { tablero: 'Taller', buscar: 'Buscar', deudas: 'Deudas', taller: 'Ajustes' };
 
@@ -89,9 +92,15 @@ function dibujarPantalla() {
 }
 
 async function alEntrar(usuario) {
+  const estabaAbierto = abierto;
   abierto = false;
   if (!usuario) {
     cerrarTaller();
+    if (estabaAbierto) {
+      mostrar();
+      soltarPestania();
+      return;
+    }
     mostrar(login());
     return;
   }
@@ -99,10 +108,11 @@ async function alEntrar(usuario) {
   try {
     await abrirTaller(usuario);
     abierto = true;
+    anotar('Abrió la app');
     if (!location.hash) ir('tablero');
     dibujarPantalla();
   } catch (error) {
-    console.error(error);
+    anotarError('No se pudo abrir el taller', error);
     if (error.code === 'permission-denied') {
       cerrarTaller();
       mostrar(sinPermiso(usuario, () => alEntrar(usuario)));
@@ -117,6 +127,8 @@ async function alEntrar(usuario) {
 }
 
 if (hayConfiguracion) {
+  addEventListener('error', (e) => { if (e.error) anotarError('Error en la app', e.error); });
+  addEventListener('unhandledrejection', (e) => anotarError('Error en la app', e.reason));
   addEventListener('hashchange', dibujarPantalla);
   alCambiarSesion(alEntrar);
 } else {
